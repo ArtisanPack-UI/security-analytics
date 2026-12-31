@@ -320,6 +320,8 @@ class AnomalyDetectionService
 
     /**
      * Auto-resolve old anomalies.
+     *
+     * High and critical anomalies stay open until somebody looks at them.
      */
     public function autoResolveOld( int $hoursOld = 72 ): int
     {
@@ -327,6 +329,7 @@ class AnomalyDetectionService
 
         $anomalies = Anomaly::unresolved()
             ->where( 'detected_at', '<', $cutoff )
+            ->whereNotIn( 'severity', [Anomaly::SEVERITY_HIGH, Anomaly::SEVERITY_CRITICAL] )
             ->get();
 
         $count = 0;

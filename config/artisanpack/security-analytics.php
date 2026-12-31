@@ -82,7 +82,8 @@ return [
         // Detection schedule (cron expression)
         'schedule' => env('SECURITY_ANOMALY_SCHEDULE', '*/5 * * * *'),
 
-        // Auto-resolve anomalies after this many hours if no action taken
+        // Not used by the package. AnomalyDetectionService::autoResolveOld()
+        // takes the hours as an argument and leaves high and critical open.
         'auto_resolve_hours' => env('SECURITY_ANOMALY_AUTO_RESOLVE', 72),
     ],
 
