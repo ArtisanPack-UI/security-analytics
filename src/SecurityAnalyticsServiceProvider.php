@@ -60,10 +60,12 @@ use ArtisanPackUI\SecurityAnalytics\Console\Commands\SyncThreatFeedsCommand;
 use ArtisanPackUI\SecurityAnalytics\Console\Commands\TestSiemConnectionCommand;
 use ArtisanPackUI\SecurityAnalytics\Console\Commands\UpdateBehaviorBaselinesCommand;
 use ArtisanPackUI\SecurityAnalytics\Contracts\SecurityEventLoggerInterface;
+use ArtisanPackUI\SecurityAnalytics\Listeners\LogAuthenticationEvents;
 use ArtisanPackUI\SecurityAnalytics\Livewire\AnomalySummaryPanel;
 use ArtisanPackUI\SecurityAnalytics\Livewire\IncidentResponsePanel;
 use ArtisanPackUI\SecurityAnalytics\Livewire\ThreatTriagePanel;
 use ArtisanPackUI\SecurityAnalytics\Services\SecurityEventLogger;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\ServiceProvider;
 use Livewire\Livewire;
 
@@ -125,6 +127,8 @@ class SecurityAnalyticsServiceProvider extends ServiceProvider
         // routes file itself short-circuits when the dashboard is disabled.
         $this->loadRoutesFrom( __DIR__ . '/../routes/dashboard.php' );
 
+        $this->registerEventListeners();
+
         $this->registerAiLivewireComponents();
 
         if ( $this->app->runningInConsole() ) {
@@ -179,6 +183,16 @@ class SecurityAnalyticsServiceProvider extends ServiceProvider
                 'description' => __( 'Suggested next steps for an open incident. Advisory only — never triggers actions.' ),
             ],
         ];
+    }
+
+    /**
+     * Connect the package's listeners to the events they are written for.
+     *
+     * @since 1.2.1
+     */
+    protected function registerEventListeners(): void
+    {
+        Event::subscribe( LogAuthenticationEvents::class );
     }
 
     /**

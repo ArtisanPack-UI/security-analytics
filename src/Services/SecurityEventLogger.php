@@ -43,7 +43,7 @@ class SecurityEventLogger implements SecurityEventLoggerInterface
             'event_type'  => $type,
             'event_name'  => $name,
             'severity'    => $severity,
-            'user_id'     => auth()->id(),
+            'user_id'     => $this->resolveUserId( $data ),
             'ip_address'  => $ipAddress,
             'user_agent'  => $request?->userAgent(),
             'url'         => UrlSanitizer::fromRequest( $request ),
@@ -310,6 +310,30 @@ class SecurityEventLogger implements SecurityEventLoggerInterface
         }
 
         return $query->delete();
+    }
+
+    /**
+     * Get the user an event belongs to.
+     *
+     * A failed sign-in has no signed-in user, but Laravel may know which
+     * account was tried. Without it, the failed sign-ins per user check never
+     * finds anything.
+     *
+     * @since 1.2.1
+     *
+     * @param  array<string, mixed>  $data  The event details.
+     *
+     * @return int|string|null
+     */
+    protected function resolveUserId( array $data ): int|string|null
+    {
+        $userId = auth()->id();
+
+        if ( null === $userId && is_numeric( $data['user_id'] ?? null ) ) {
+            return $data['user_id'];
+        }
+
+        return $userId;
     }
 
     /**

@@ -26,9 +26,21 @@ use Illuminate\Auth\Events\PasswordReset;
 use Illuminate\Auth\Events\Registered;
 use Illuminate\Auth\Events\Verified;
 use Illuminate\Events\Dispatcher;
+use Throwable;
+use WeakMap;
 
 class LogAuthenticationEvents
 {
+    /**
+     * Events that were already recorded, so that an app that also subscribes
+     * this listener itself does not get every row twice.
+     *
+     * @since 1.2.1
+     *
+     * @var WeakMap<object, bool>|null
+     */
+    protected static ?WeakMap $recorded = null;
+
     public function __construct(
         protected SecurityEventLoggerInterface $logger,
     ) {
@@ -54,11 +66,11 @@ class LogAuthenticationEvents
      */
     public function handleLogin( Login $event ): void
     {
-        if ( ! $this->isEventEnabled( 'loginSuccess' ) ) {
+        if ( ! $this->shouldRecord( 'loginSuccess', $event ) ) {
             return;
         }
 
-        $this->logger->authentication( 'login_success', [
+        $this->record( $event, 'login_success', [
             'user_id'  => $event->user->getAuthIdentifier(),
             'guard'    => $event->guard,
             'remember' => $event->remember,
@@ -70,11 +82,11 @@ class LogAuthenticationEvents
      */
     public function handleFailed( Failed $event ): void
     {
-        if ( ! $this->isEventEnabled( 'loginFailed' ) ) {
+        if ( ! $this->shouldRecord( 'loginFailed', $event ) ) {
             return;
         }
 
-        $this->logger->authentication( 'login_failed', [
+        $this->record( $event, 'login_failed', [
             'user_id'     => $event->user?->getAuthIdentifier(),
             'guard'       => $event->guard,
             'credentials' => $this->sanitizeCredentials( $event->credentials ),
@@ -86,11 +98,11 @@ class LogAuthenticationEvents
      */
     public function handleLogout( Logout $event ): void
     {
-        if ( ! $this->isEventEnabled( 'logout' ) ) {
+        if ( ! $this->shouldRecord( 'logout', $event ) ) {
             return;
         }
 
-        $this->logger->authentication( 'logout', [
+        $this->record( $event, 'logout', [
             'user_id' => $event->user?->getAuthIdentifier(),
             'guard'   => $event->guard,
         ], SecurityEvent::SEVERITY_INFO );
@@ -101,15 +113,15 @@ class LogAuthenticationEvents
      */
     public function handleLockout( Lockout $event ): void
     {
-        if ( ! $this->isEventEnabled( 'lockout' ) ) {
+        if ( ! $this->shouldRecord( 'lockout', $event ) ) {
             return;
         }
 
         $email = $event->request->input( 'email' );
 
-        $this->logger->authentication( 'lockout', [
+        $this->record( $event, 'lockout', [
             'ip_address' => $event->request->ip(),
-            'email'      => $email ? $this->maskEmail( $email ) : null,
+            'email'      => is_string( $email ) && '' !== $email ? $this->maskEmail( $email ) : null,
         ], SecurityEvent::SEVERITY_WARNING );
     }
 
@@ -118,11 +130,11 @@ class LogAuthenticationEvents
      */
     public function handlePasswordReset( PasswordReset $event ): void
     {
-        if ( ! $this->isEventEnabled( 'passwordReset' ) ) {
+        if ( ! $this->shouldRecord( 'passwordReset', $event ) ) {
             return;
         }
 
-        $this->logger->authentication( 'password_reset', [
+        $this->record( $event, 'password_reset', [
             'user_id' => $event->user->getAuthIdentifier(),
         ], SecurityEvent::SEVERITY_INFO );
     }
@@ -132,11 +144,11 @@ class LogAuthenticationEvents
      */
     public function handleRegistered( Registered $event ): void
     {
-        if ( ! $this->isEventEnabled( 'registered' ) ) {
+        if ( ! $this->shouldRecord( 'registered', $event ) ) {
             return;
         }
 
-        $this->logger->authentication( 'registered', [
+        $this->record( $event, 'registered', [
             'user_id' => $event->user->getAuthIdentifier(),
         ], SecurityEvent::SEVERITY_INFO );
     }
@@ -146,11 +158,11 @@ class LogAuthenticationEvents
      */
     public function handleVerified( Verified $event ): void
     {
-        if ( ! $this->isEventEnabled( 'emailVerified' ) ) {
+        if ( ! $this->shouldRecord( 'emailVerified', $event ) ) {
             return;
         }
 
-        $this->logger->authentication( 'email_verified', [
+        $this->record( $event, 'email_verified', [
             'user_id' => $event->user->getAuthIdentifier(),
         ], SecurityEvent::SEVERITY_INFO );
     }
@@ -160,14 +172,71 @@ class LogAuthenticationEvents
      */
     public function handleOtherDeviceLogout( OtherDeviceLogout $event ): void
     {
-        if ( ! $this->isEventEnabled( 'otherDeviceLogout' ) ) {
+        if ( ! $this->shouldRecord( 'otherDeviceLogout', $event ) ) {
             return;
         }
 
-        $this->logger->authentication( 'other_device_logout', [
+        $this->record( $event, 'other_device_logout', [
             'user_id' => $event->user->getAuthIdentifier(),
             'guard'   => $event->guard,
         ], SecurityEvent::SEVERITY_INFO );
+    }
+
+    /**
+     * Decide whether an event still has to be recorded.
+     *
+     * @since 1.2.1
+     *
+     * @param  string  $name   The switch in the config file.
+     * @param  object  $event  The Laravel event.
+     *
+     * @return bool
+     */
+    protected function shouldRecord( string $name, object $event ): bool
+    {
+        // The two `auto_log_auth_events` switches were documented before 1.2.1
+        // without being read. They are honoured for apps that set them.
+        if (
+            ! config( 'artisanpack.security-analytics.logging.auto_log_auth_events', true )
+            || ! config( 'artisanpack.security-analytics.auto_log_auth_events', true )
+        ) {
+            return false;
+        }
+
+        return $this->isEventEnabled( $name ) && ! isset( self::recorded()[ $event ] );
+    }
+
+    /**
+     * Record an event without ever failing the request it belongs to.
+     *
+     * @since 1.2.1
+     *
+     * @param  object                $event     The Laravel event.
+     * @param  string                $name      The event name to store.
+     * @param  array<string, mixed>  $data      Details to store.
+     * @param  string                $severity  The severity to store.
+     */
+    protected function record( object $event, string $name, array $data, string $severity ): void
+    {
+        self::recorded()[ $event ] = true;
+
+        try {
+            $this->logger->authentication( $name, $data, $severity );
+        } catch ( Throwable $e ) {
+            report( $e );
+        }
+    }
+
+    /**
+     * Get the map of recorded events.
+     *
+     * @since 1.2.1
+     *
+     * @return WeakMap<object, bool>
+     */
+    protected static function recorded(): WeakMap
+    {
+        return self::$recorded ??= new WeakMap();
     }
 
     /**
@@ -193,9 +262,16 @@ class LogAuthenticationEvents
             $sanitized['new_password'],
         );
 
+        // Apps can sign people in with other secrets than a password.
+        $sanitized = array_filter(
+            $sanitized,
+            fn ( $key ) => 1 !== preg_match( '/pass|token|secret|code|otp|pin$|key$/i', (string) $key ),
+            ARRAY_FILTER_USE_KEY,
+        );
+
         // Mask email if present
         if ( isset( $sanitized['email'] ) ) {
-            $sanitized['email'] = $this->maskEmail( $sanitized['email'] );
+            $sanitized['email'] = is_string( $sanitized['email'] ) ? $this->maskEmail( $sanitized['email'] ) : '***';
         }
 
         return $sanitized;
