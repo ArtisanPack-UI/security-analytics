@@ -51,20 +51,21 @@ class ForcePasswordResetAction extends AbstractAction
 
         // Optionally send password reset email
         if ( $sendEmail ) {
-            $this->sendPasswordResetEmail( $userId );
+            $sendEmail = $this->sendPasswordResetEmail( $userId );
         }
 
         // Add to incident if available
         if ( $incident ) {
             $incident->addAffectedUser( $userId );
             $this->logToIncident( $incident, [
+                'enforced'   => false,
                 'user_id'    => $userId,
                 'reason'     => $reason,
                 'email_sent' => $sendEmail,
             ] );
         }
 
-        return $this->success( "Password reset required for user {$userId}", [
+        return $this->marked( __( 'User :id marked as needing a new password.', ['id' => $userId] ), 'ForcePasswordResetAction::isRequired()', [
             'user_id'    => $userId,
             'email_sent' => $sendEmail,
         ] );
@@ -158,9 +159,7 @@ class ForcePasswordResetAction extends AbstractAction
                 return false;
             }
 
-            Password::sendResetLink( ['email' => $user->email] );
-
-            return true;
+            return Password::RESET_LINK_SENT === Password::sendResetLink( ['email' => $user->email] );
         } catch ( Exception $e ) {
             return false;
         }

@@ -51,5 +51,4 @@ Any Eloquent-supported driver. The shipped migrations use standard column types.
 
 For high-volume event logging (>10k events/min), consider:
 - Partitioning the `security_events` table by month
-- Routing events to a dedicated database connection via `artisanpack.security-analytics.database.connection`
-- Running `security:prune-analytics` more frequently and/or with a shorter retention window
+- Running `security:events:clear` more often or with fewer `--days`

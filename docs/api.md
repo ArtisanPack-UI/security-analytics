@@ -8,10 +8,7 @@ The package's public API surface, organized by subsystem.
 
 ## Top-level entry points
 
-| Symbol | Notes |
-|---|---|
-| `SecurityAnalytics` facade | `SecurityAnalytics::logger()`, `::detection()`, `::threats()`, `::alerts()`, `::reports()`, `::responder()` |
-| `security_analytics()` helper | Returns the `SecurityAnalytics` instance bound as `'security-analytics'` |
+Resolve the services below from the container. The `security_analytics()` helper returns the `SecurityAnalytics` class, which only offers `version()`. There is no facade.
 
 ## Subsystem services
 
@@ -25,7 +22,7 @@ The package's public API surface, organized by subsystem.
 | SIEM export | (none — concrete) | `SiemExportService` |
 | SIEM exporter contract | `SiemExporterInterface` | 5 shipped implementations under `Analytics/Siem/Exporters/` |
 | Incident response | (none — concrete) | `IncidentResponder` |
-| Response action contract | `ResponseActionInterface` | 10 shipped implementations under `Analytics/IncidentResponse/Actions/` |
+| Response action contract | `ResponseActionInterface` | 11 shipped implementations under `Analytics/IncidentResponse/Actions/` |
 | Alerting | (none — concrete) | `AlertManager` |
 | Alert channel contract | `AlertChannelInterface` | 8 shipped implementations under `Analytics/Alerting/Channels/` |
 | Reports | (none — concrete) | `ReportGenerator` |
@@ -49,7 +46,7 @@ Shared wiring lives in the `CallsLaravelAi` trait under `src/AI/Concerns/`. Regi
 
 ## Events
 
-- `SecurityEventOccurred` — fired after every `security_events` row is written
+- `SecurityEventOccurred` — fired after every `security_events` row is written (since 1.2.1)
 - `AnomalyDetected` — fired for every new `Anomaly` row
 - `SuspiciousActivityDetected` — fired by the suspicious activity service
 - `Laravel\Ai\Events\AgentUsageRecorded` (via `artisanpack-ui/ai`) — fired after every AI agent run; subscribe to bill tokens back to a per-tenant budget
@@ -60,7 +57,7 @@ Shared wiring lives in the `CallsLaravelAi` trait under `src/AI/Concerns/`. Regi
 - `ExportToSiem` — queue-based SIEM export
 - `GenerateScheduledReport` — queue-based report generation
 - `ProcessSecurityMetrics` — queue-based metric aggregation
-- `SendSecurityAlert` — queue-based alert delivery
+- `SendSecurityAlert` — not usable yet: it calls a method `AlertManager` does not have. Alerts are sent by `AlertManager::processAnomaly()`
 
 ## Models
 

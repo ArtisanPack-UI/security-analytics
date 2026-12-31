@@ -70,13 +70,14 @@ class BlockUserAction extends AbstractAction
         if ( $incident ) {
             $incident->addAffectedUser( $userId );
             $this->logToIncident( $incident, [
+                'enforced'       => false,
                 'user_id'        => $userId,
                 'duration_hours' => $duration,
                 'reason'         => $reason,
             ] );
         }
 
-        return $this->success( "User {$userId} blocked for {$duration} hours", [
+        return $this->marked( __( 'User :id marked as blocked for :hours hours.', ['id' => $userId, 'hours' => $duration] ), 'BlockUserAction::isBlocked()', [
             'user_id'        => $userId,
             'duration_hours' => $duration,
             'expires_at'     => now()->addHours( $duration )->toIso8601String(),

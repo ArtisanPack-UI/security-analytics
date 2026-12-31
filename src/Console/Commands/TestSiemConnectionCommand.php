@@ -18,6 +18,7 @@ namespace ArtisanPackUI\SecurityAnalytics\Console\Commands;
 use ArtisanPackUI\SecurityAnalytics\Analytics\Siem\SiemExportService;
 use Exception;
 use Illuminate\Console\Command;
+use Illuminate\Support\Arr;
 
 class TestSiemConnectionCommand extends Command
 {
@@ -196,7 +197,8 @@ class TestSiemConnectionCommand extends Command
 
         $testEvent = [
             'event_type' => 'security_test',
-            'category'   => 'system',
+            // One that is exported, or the test event would be skipped
+            'category'   => Arr::first( (array) config( 'artisanpack.security-analytics.siem.export_events' ) ) ?? 'system',
             'severity'   => 'info',
             'timestamp'  => now()->toIso8601String(),
             'message'    => 'Test security event from ArtisanPack Security CLI',
@@ -214,13 +216,18 @@ class TestSiemConnectionCommand extends Command
 
         $result = $this->siemExport->exportEvent( $testEvent );
 
+        if ( $result['buffered'] ?? false ) {
+            $result = $this->siemExport->flush();
+        }
+
         if ( $result['skipped'] ?? false ) {
             $this->warn( "Test event was skipped: {$result['reason']}" );
-        } elseif ( $result['buffered'] ?? false ) {
-            $this->info( 'Test event was added to buffer.' );
-            $this->line( 'Use --flush flag or wait for automatic flush to send.' );
         } else {
-            $this->info( 'Test event sent successfully.' );
+            if ( $result['success'] ?? false ) {
+                $this->info( 'Test event sent successfully.' );
+            } else {
+                $this->error( __( 'Test event could not be sent.' ) );
+            }
 
             if ( isset( $result['results'] ) ) {
                 foreach ( $result['results'] as $provider => $providerResult ) {

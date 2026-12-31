@@ -15,6 +15,7 @@ declare( strict_types=1 );
 
 namespace ArtisanPackUI\SecurityAnalytics\Events;
 
+use ArtisanPackUI\SecurityAnalytics\Models\SecurityEvent;
 use Illuminate\Broadcasting\InteractsWithSockets;
 use Illuminate\Broadcasting\PrivateChannel;
 use Illuminate\Contracts\Broadcasting\ShouldBroadcast;
@@ -50,6 +51,13 @@ use SerializesModels;
     public const SEVERITY_CRITICAL = 'critical';
 
     /**
+     * Whether the event may be sent to the broadcaster.
+     *
+     * @since 1.2.1
+     */
+    protected bool $broadcastable = true;
+
+    /**
      * Create a new event instance.
      *
      * @param  array<string, mixed>  $metadata
@@ -62,7 +70,63 @@ use SerializesModels;
         public array $metadata = [],
         public ?int $userId = null,
         public ?string $ipAddress = null,
+        public ?SecurityEvent $securityEvent = null,
     ) {
+    }
+
+    /**
+     * Describe a stored security event.
+     *
+     * The result is not broadcast. The details of a stored event can hold
+     * personal data, and before 1.2.1 nothing the package stored was sent to
+     * a broadcaster.
+     *
+     * @since 1.2.1
+     *
+     * @param  SecurityEvent  $event  The stored event.
+     *
+     * @return self
+     */
+    public static function fromSecurityEvent( SecurityEvent $event ): self
+    {
+        $occurred = new self(
+            eventType: $event->event_name,
+            category: match ( $event->event_type ) {
+                SecurityEvent::TYPE_ROLE_CHANGE,
+                SecurityEvent::TYPE_PERMISSION_CHANGE  => self::TYPE_AUTHORIZATION,
+                SecurityEvent::TYPE_API_ACCESS,
+                SecurityEvent::TYPE_TOKEN_MANAGEMENT   => self::TYPE_ACCESS,
+                SecurityEvent::TYPE_SECURITY_VIOLATION => self::TYPE_THREAT,
+                default                                => $event->event_type,
+            },
+            severity: match ( $event->severity ) {
+                SecurityEvent::SEVERITY_CRITICAL => self::SEVERITY_CRITICAL,
+                SecurityEvent::SEVERITY_ERROR    => self::SEVERITY_HIGH,
+                SecurityEvent::SEVERITY_WARNING  => self::SEVERITY_MEDIUM,
+                default                          => self::SEVERITY_INFO,
+            },
+            message: "Security Event [{$event->event_type}]: {$event->event_name}",
+            metadata: $event->details ?? [],
+            userId: $event->user_id,
+            ipAddress: $event->ip_address,
+            securityEvent: $event,
+        );
+
+        $occurred->broadcastable = false;
+
+        return $occurred;
+    }
+
+    /**
+     * Decide whether the event is broadcast.
+     *
+     * @since 1.2.1
+     *
+     * @return bool
+     */
+    public function broadcastWhen(): bool
+    {
+        return $this->broadcastable;
     }
 
     /**

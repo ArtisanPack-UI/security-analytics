@@ -16,11 +16,10 @@ declare( strict_types=1 );
 namespace ArtisanPackUI\SecurityAnalytics\Console\Commands;
 
 use ArtisanPackUI\SecurityAnalytics\Analytics\Reports\ReportGenerator;
-use Exception;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Mail;
-use Illuminate\Support\Facades\Storage;
 use RuntimeException;
+use Throwable;
 
 class GenerateSecurityReportCommand extends Command
 {
@@ -94,9 +93,9 @@ class GenerateSecurityReportCommand extends Command
             $this->info( "Generating {$type} report..." );
 
             $options = [
-                'from'   => $from,
-                'to'     => $to,
-                'format' => $format,
+                'start_date' => $from,
+                'end_date'   => $to,
+                'format'     => $format,
             ];
 
             // Validate --user before casting so a non-numeric value doesn't
@@ -112,22 +111,28 @@ class GenerateSecurityReportCommand extends Command
                 $options['user_id'] = (int) $userOption;
             }
 
-            $report = $this->reportGenerator->generate( $type, $options );
+            $report  = $this->reportGenerator->generate( $type, $options );
+            $content = is_readable( $report['path'] ) ? file_get_contents( $report['path'] ) : false;
 
-            if ( ! $report ) {
-                $this->error( 'Failed to generate report. Check the report type and options.' );
-
-                return Command::FAILURE;
+            if ( false === $content ) {
+                throw new RuntimeException( "Failed to write report to: {$report['path']}" );
             }
 
-            $content = $report->render( $format );
+            if ( $format !== $report['format'] ) {
+                $this->warn( __( 'The shipped reports cannot be rendered as :format. The report is :actual.', [
+                    'format' => strtoupper( $format ),
+                    'actual' => strtoupper( $report['format'] ),
+                ] ) );
+                $format = $report['format'];
+            }
 
             // Handle output
             $outputPath = $this->option( 'output' );
             $emails     = $this->option( 'email' );
+            $savedPath  = null;
 
             if ( $outputPath ) {
-                $this->saveReport( $content, $outputPath, $format );
+                $savedPath = $this->saveReport( $content, $outputPath, $format );
             }
 
             if ( ! empty( $emails ) ) {
@@ -135,29 +140,19 @@ class GenerateSecurityReportCommand extends Command
             }
 
             if ( ! $outputPath && empty( $emails ) ) {
-                // Default: save to storage. Honor the package-namespaced
-                // config key + verify the write actually succeeded —
-                // Storage::put returns false on failure rather than throwing.
-                $filename    = $this->generateFilename( $type, $format, $from, $to );
-                $storagePath = config( 'artisanpack.security-analytics.reporting.storage_path', 'security-reports' );
-                $fullPath    = "{$storagePath}/{$filename}";
-
-                if ( false === Storage::put( $fullPath, $content ) ) {
-                    $this->error( "Failed to save report to storage at: {$fullPath}" );
-
-                    return Command::FAILURE;
-                }
-
-                $this->info( "Report saved to: {$fullPath}" );
+                $this->info( "Report saved to: {$report['path']}" );
+            } elseif ( null === $savedPath || realpath( $savedPath ) !== realpath( $report['path'] ) ) {
+                // The report went where it was asked for, so leave no copy
+                @unlink( $report['path'] );
             }
 
             $this->info( 'Report generated successfully.' );
 
             // Display summary
-            $this->displayReportSummary( $report );
+            $this->displayReportSummary( $report['data'] );
 
             return Command::SUCCESS;
-        } catch ( Exception $e ) {
+        } catch ( Throwable $e ) {
             $this->error( "Error generating report: {$e->getMessage()}" );
 
             return Command::FAILURE;
@@ -166,11 +161,17 @@ class GenerateSecurityReportCommand extends Command
 
     /**
      * Save report to file.
+     *
+     * @return string The path the report was written to.
      */
-    protected function saveReport( string $content, string $path, string $format ): void
+    protected function saveReport( string $content, string $path, string $format ): string
     {
         // Ensure path has correct extension
         $extension = $this->getExtension( $format );
+        if ( 'html' === $extension && str_ends_with( $path, '.pdf' ) ) {
+            $path = substr( $path, 0, -4 );
+        }
+
         if ( ! str_ends_with( $path, ".{$extension}" ) ) {
             $path .= ".{$extension}";
         }
@@ -185,6 +186,8 @@ class GenerateSecurityReportCommand extends Command
         }
 
         $this->info( "Report saved to: {$path}" );
+
+        return $path;
     }
 
     /**
@@ -285,12 +288,10 @@ class GenerateSecurityReportCommand extends Command
     /**
      * Display report summary.
      *
-     * @param  mixed  $report
+     * @param  array<string, mixed>  $data
      */
-    protected function displayReportSummary( $report ): void
+    protected function displayReportSummary( array $data ): void
     {
-        $data = $report->getData();
-
         if ( isset( $data['summary'] ) ) {
             $this->newLine();
             $this->info( 'Report Summary:' );

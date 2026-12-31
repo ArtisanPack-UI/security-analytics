@@ -16,6 +16,8 @@ declare( strict_types=1 );
 namespace ArtisanPackUI\SecurityAnalytics\Models;
 
 use ArtisanPackUI\SecurityAnalytics\Database\Factories\ScheduledReportFactory;
+use Carbon\Carbon;
+use Cron\CronExpression;
 use DateTime;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -94,9 +96,64 @@ class ScheduledReport extends Model
      */
     public function calculateNextRun(): void
     {
-        // Use a cron expression parser to calculate next run
-        // This is a simplified implementation - in production use a library like dragonmantank/cron-expression
         $this->next_run_at = $this->parseNextCronRun();
+    }
+
+    /**
+     * Get the period a run of this report covers.
+     *
+     * A daily, weekly or monthly schedule covers the previous day, week or
+     * month. Any other schedule covers the last seven full days. Dates set in
+     * the report options win.
+     *
+     * @since 1.2.1
+     *
+     * @return array{start_date: Carbon, end_date: Carbon}
+     */
+    public function getReportPeriod(): array
+    {
+        $options = $this->options ?? [];
+        $now     = Carbon::now();
+
+        $cron = trim( (string) $this->cron_expression );
+
+        $period = match ( true ) {
+            '@daily' === $cron, 1 === preg_match( '/^\d+ \d+ \* \* \*$/', $cron ) => [
+                'start_date' => $now->copy()->subDay()->startOfDay(),
+                'end_date'   => $now->copy()->subDay()->endOfDay(),
+            ],
+            '@weekly' === $cron, 1 === preg_match( '/^\d+ \d+ \* \* (?:[0-7]|[a-z]{3})$/i', $cron ) => [
+                'start_date' => $now->copy()->subWeek()->startOfWeek(),
+                'end_date'   => $now->copy()->subWeek()->endOfWeek(),
+            ],
+            '@monthly' === $cron, 1 === preg_match( '/^\d+ \d+ \d+ \* \*$/', $cron ) => [
+                'start_date' => $now->copy()->subMonthNoOverflow()->startOfMonth(),
+                'end_date'   => $now->copy()->subMonthNoOverflow()->endOfMonth(),
+            ],
+            default => [
+                'start_date' => $now->copy()->subDays( 7 )->startOfDay(),
+                'end_date'   => $now->copy()->subDay()->endOfDay(),
+            ],
+        };
+
+        $days  = (int) $period['start_date']->diffInDays( $period['end_date'], true );
+        $start = empty( $options['start_date'] ) ? null : Carbon::parse( $options['start_date'] );
+        $end   = empty( $options['end_date'] ) ? null : Carbon::parse( $options['end_date'] );
+
+        $period['start_date'] = $start ?? $period['start_date'];
+        $period['end_date']   = $end ?? $period['end_date'];
+
+        // One date on its own can fall outside the period of the schedule.
+        // Move the other one along, so the period keeps its length.
+        if ( $period['start_date']->gt( $period['end_date'] ) ) {
+            if ( null === $start ) {
+                $period['start_date'] = $period['end_date']->copy()->subDays( $days )->startOfDay();
+            } elseif ( null === $end ) {
+                $period['end_date'] = $period['start_date']->copy()->addDays( $days )->endOfDay();
+            }
+        }
+
+        return $period;
     }
 
     /**
@@ -226,7 +283,7 @@ class ScheduledReport extends Model
         $shortcuts = [
             '@daily'   => now()->addDay()->startOfDay(),
             '@weekly'  => now()->addWeek()->startOfWeek(),
-            '@monthly' => now()->addMonth()->startOfMonth(),
+            '@monthly' => now()->startOfMonth()->addMonth(),
             '@hourly'  => now()->addHour()->startOfHour(),
         ];
 
@@ -234,8 +291,11 @@ class ScheduledReport extends Model
             return $shortcuts[ $this->cron_expression ];
         }
 
-        // For full cron expressions, use a library in production
-        // This is a fallback that runs daily at midnight
+        if ( class_exists( CronExpression::class ) && CronExpression::isValidExpression( (string) $this->cron_expression ) ) {
+            return Carbon::instance( ( new CronExpression( $this->cron_expression ) )->getNextRunDate( now() ) );
+        }
+
+        // An unreadable schedule runs daily at midnight.
         return now()->addDay()->startOfDay();
     }
 }

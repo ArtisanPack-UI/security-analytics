@@ -16,6 +16,7 @@ declare( strict_types=1 );
 namespace ArtisanPackUI\SecurityAnalytics\Analytics\Siem\Exporters;
 
 use ArtisanPackUI\SecurityAnalytics\Analytics\Siem\Contracts\SiemExporterInterface;
+use ArtisanPackUI\SecurityAnalytics\Analytics\Siem\Formatters\EventFormatter;
 use Exception;
 use Illuminate\Support\Facades\Http;
 
@@ -151,7 +152,7 @@ class WebhookExporter implements SiemExporterInterface
      */
     protected function formatAsCef( array $event ): string
     {
-        $severity  = $this->mapSeverityToCef( $event['severity'] ?? 'info' );
+        $severity  = $this->mapSeverityToCef( $this->severityName( $event ) );
         $eventType = $event['event_type'] ?? 'SecurityEvent';
         $category  = $event['category'] ?? 'security';
 
@@ -165,8 +166,8 @@ class WebhookExporter implements SiemExporterInterface
 
         return sprintf(
             'CEF:0|ArtisanPack|Security|1.0|%s|%s|%d|%s',
-            $eventType,
-            $event['message'] ?? 'Security Event',
+            EventFormatter::escapeHeaderValue( $eventType ),
+            EventFormatter::escapeHeaderValue( $event['message'] ?? 'Security Event' ),
             $severity,
             implode( ' ', array_filter( $extension ) ),
         );
@@ -183,8 +184,8 @@ class WebhookExporter implements SiemExporterInterface
         $category = $event['category'] ?? 'security';
 
         $attributes   = [];
-        $attributes[] = 'cat=' . $category;
-        $attributes[] = 'sev=' . $this->mapSeverityToLeef( $event['severity'] ?? 'info' );
+        $attributes[] = 'cat=' . $this->escapeValue( $category );
+        $attributes[] = 'sev=' . $this->mapSeverityToLeef( $this->severityName( $event ) );
         $attributes[] = 'src=' . $this->escapeValue( $event['source_ip'] ?? '' );
         $attributes[] = 'usrName=' . $this->escapeValue( $event['user_id'] ?? '' );
         $attributes[] = 'msg=' . $this->escapeValue( $event['message'] ?? '' );
@@ -192,7 +193,7 @@ class WebhookExporter implements SiemExporterInterface
 
         return sprintf(
             'LEEF:1.0|ArtisanPack|Security|1.0|%s|%s',
-            $eventId,
+            EventFormatter::escapeHeaderValue( $eventId ),
             implode( "\t", array_filter( $attributes ) ),
         );
     }
@@ -257,6 +258,23 @@ class WebhookExporter implements SiemExporterInterface
     }
 
     /**
+     * Get the severity of an event as a name.
+     *
+     * Anomalies and incidents carry a number in `severity` and the name in
+     * `severity_name`.
+     *
+     * @since 1.2.1
+     *
+     * @param  array<string, mixed>  $event  The event.
+     *
+     * @return string
+     */
+    protected function severityName( array $event ): string
+    {
+        return (string) ( $event['severity_name'] ?? $event['severity'] ?? 'info' );
+    }
+
+    /**
      * Map severity to CEF numeric value.
      */
     protected function mapSeverityToCef( string $severity ): int
@@ -295,6 +313,6 @@ class WebhookExporter implements SiemExporterInterface
             $value = (string) $value;
         }
 
-        return str_replace( ['\\', '=', '|'], ['\\\\', '\\=', '\\|'], $value);
+        return str_replace( ['\\', '=', '|'], ['\\\\', '\\=', '\\|'], EventFormatter::withoutLineBreaks( $value ) );
     }
 }

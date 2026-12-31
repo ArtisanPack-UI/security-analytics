@@ -30,27 +30,19 @@ Publishes `config/artisanpack/security-analytics.php`.
 
 ## Schedule the maintenance commands
 
-```php
-// app/Console/Kernel.php
-protected function schedule( Schedule $schedule ): void
-{
-    $schedule->command('security:analytics-process')->everyFiveMinutes();
-    $schedule->command('security:detect-suspicious')->everyTenMinutes();
-    $schedule->command('security:update-baselines')->daily();
-    $schedule->command('security:prune-analytics')->daily();
-}
-```
+Nothing is scheduled automatically. See [Artisan commands](usage/artisan-commands.md#scheduling) for the lines to add to `routes/console.php`.
 
 ## Dashboard access
 
-The dashboard is opt-in via the `view-security-dashboard` ability. Grant it via your authorization layer (Gate, policy, RBAC):
+The dashboard checks two abilities: `viewSecurityDashboard` in the route middleware and `view-security-dashboard` in the dashboard page. Define both:
 
 ```php
-// app/Providers/AuthServiceProvider.php
+// app/Providers/AppServiceProvider.php, in boot()
+Gate::define( 'viewSecurityDashboard', fn ( $user ) => $user->is_admin );
 Gate::define( 'view-security-dashboard', fn ( $user ) => $user->is_admin );
 ```
 
-Or use `artisanpack-ui/rbac` and grant a `view-security-dashboard` permission to the appropriate roles.
+With `artisanpack-ui/rbac`, create permissions with those names and grant them to the right roles.
 
 ## Deeper topics
 

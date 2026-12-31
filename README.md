@@ -6,19 +6,18 @@ This package is part of the **ArtisanPack UI Security 2.0** split — the analyt
 
 ## Features
 
-- **Event logging** — `SecurityEventLogger` plus a `LogAuthenticationEvents` listener that captures Laravel auth events automatically into a structured `security_events` table.
-- **Anomaly detection** — 8 pluggable detectors (`BruteForce`, `CredentialStuffing`, `GeoVelocity`, `PrivilegeEscalation`, `AccessPattern`, `Behavioral`, `Statistical`, `RuleBased`) orchestrated by `AnomalyDetectionService` with per-user baselines via `BaselineManager`.
-- **Threat intelligence** — 5 pluggable providers (`AbuseIPDB`, `GoogleSafeBrowsing`, `IpQualityScore`, `VirusTotal`, `CustomFeed`) aggregated by `ThreatIntelligenceService`.
-- **SIEM export** — 5 pluggable exporters (`Datadog`, `Elasticsearch`, `Splunk`, `Syslog`, `Webhook`) backed by `SiemExportService`.
-- **Incident response automation** — 10 pluggable actions (block IP / user, lock account, revoke sessions, force password reset, require 2FA, terminate session, notify admin, rate-limit IP, enable enhanced logging, log event) coordinated by `IncidentResponder` and driven by `ResponsePlaybook` definitions.
-- **Alerting** — 8 channels (`Database`, `Email`, `OpsGenie`, `PagerDuty`, `Slack`, `Sms`, `Teams`, `Webhook`) routed via `AlertManager` with `AlertRule` definitions and `AlertHistory` audit.
-- **Reports** — 6 report types (`ExecutiveSummary`, `Incident`, `Compliance`, `Threat`, `Trend`, `UserActivity`) generated on-demand or on a schedule via `ScheduledReport`.
+- **Event logging** — `SecurityEventLogger` plus a `LogAuthenticationEvents` listener that captures Laravel auth events automatically (since 1.2.1) into a structured `security_events` table.
+- **Anomaly detection** — 8 pluggable detectors (`BruteForce`, `CredentialStuffing`, `GeoVelocity`, `PrivilegeEscalation`, `AccessPattern`, `Behavioral`, `Statistical`, `RuleBased`) orchestrated by `AnomalyDetectionService` (the last three are registered by default) with per-user baselines via `BaselineManager`.
+- **Threat intelligence** — 5 pluggable providers (`AbuseIPDB`, `GoogleSafeBrowsing`, `IpQualityScore`, `VirusTotal`, `CustomFeed`) aggregated by `ThreatIntelligenceService` (`AbuseIPDB` and `VirusTotal` can be enabled in the config, the others are registered in code).
+- **SIEM export** — 5 pluggable exporters (`Datadog`, `Elasticsearch`, `Splunk`, `Syslog`, `Webhook`) backed by `SiemExportService` (`Elasticsearch`, `Splunk` and `Syslog` can be enabled in the config, the others are registered in code).
+- **Incident response automation** — 11 pluggable actions coordinated by `IncidentResponder` and driven by `ResponsePlaybook` definitions. Ending sessions, notifying admins and logging take effect directly. Blocking, locking, rate limiting, requiring 2FA or a new password and enhanced logging store a mark that [your app has to check](docs/usage/incident-response.md#shipped-actions).
+- **Alerting** — 8 channels (`Database`, `Email`, `OpsGenie`, `PagerDuty`, `Slack`, `Sms`, `Teams`, `Webhook`) (`Email`, `Slack` and `PagerDuty` configurable, the others registered in code) routed via `AlertManager` with `AlertRule` definitions and `AlertHistory` audit.
+- **Reports** — 6 report types (`ExecutiveSummary`, `Incident`, `Compliance`, `Threat`, `Trend`, `UserActivity`) as HTML, CSV or JSON, generated on-demand or by `ScheduledReport` rows once you [schedule them](docs/usage/reports.md#scheduled-reports).
 - **Dashboard** — bundled `SecurityDashboardController` (10 JSON endpoints) plus 4 Livewire components (`SecurityDashboard`, `SecurityEventList`, `SecurityStats`, `SuspiciousActivityList`) with shipped Blade views.
 - **Eloquent models** (11), migrations (10), and factories (9) for the full schema.
 - **Console commands** (11) for processing, pruning, exporting, generating reports, syncing threat feeds, and updating behavior baselines.
 - **Background jobs** (5) for off-request analysis, SIEM export, scheduled reports, metric processing, and alert delivery.
 - **Events** (3) — `SecurityEventOccurred`, `AnomalyDetected`, `SuspiciousActivityDetected` — subscribe to integrate with downstream systems.
-- `SecurityAnalytics` Facade + `security_analytics()` helper.
 
 ## AI features
 
@@ -74,29 +73,21 @@ php artisan vendor:publish --tag=security-analytics-config
 Log a security event:
 
 ```php
-use ArtisanPackUI\SecurityAnalytics\Facades\SecurityAnalytics;
+use ArtisanPackUI\SecurityAnalytics\Contracts\SecurityEventLoggerInterface;
 
-security_analytics()->logger()->log(
-    type: 'authentication',
-    name: 'login.failed',
-    severity: 'warning',
-    context: ['username' => $request->input('email')],
-);
+app( SecurityEventLoggerInterface::class )->authentication( 'magic_link_requested', [ 'user_id' => $user->id ] );
 ```
 
-Or react to the auth events Laravel fires:
+Laravel's own auth events are stored automatically. To opt out, set `logging.auto_log_auth_events` to `false` in `config/artisanpack/security-analytics.php`.
+
+Let the right people see the dashboard at `/security/dashboard`:
 
 ```php
-// The package's LogAuthenticationEvents listener wires this up automatically.
-// To opt out, set config('artisanpack.security-analytics.auto_log_auth_events') to false.
+Gate::define( 'viewSecurityDashboard', fn ( $user ) => $user->is_admin );
+Gate::define( 'view-security-dashboard', fn ( $user ) => $user->is_admin );
 ```
 
-Mount the dashboard:
-
-```php
-// The dashboard routes auto-register under the configured prefix (default: /security).
-// Visit /security/dashboard to see the Livewire UI.
-```
+Detection, SIEM export, scheduled reports and pruning run only when you [schedule them](docs/usage/artisan-commands.md#scheduling).
 
 ## Dashboard Blade views
 

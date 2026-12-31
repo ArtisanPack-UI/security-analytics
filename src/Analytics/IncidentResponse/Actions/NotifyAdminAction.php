@@ -81,7 +81,14 @@ class NotifyAdminAction extends AbstractAction
      */
     protected function getDefaultRecipients(): array
     {
-        $recipients = config( 'security-analytics.alerting.channels.email.default_recipients', [] );
+        $recipients = config( 'artisanpack.security-analytics.alerting.channels.email.default_recipients' )
+            ?: config( 'artisanpack.security-analytics.alerting.recipients', [] );
+
+        if ( is_string( $recipients ) ) {
+            $recipients = array_map( 'trim', explode( ',', $recipients ) );
+        }
+
+        $recipients = array_filter( (array) $recipients );
 
         if ( empty( $recipients ) ) {
             $recipients = [config( 'mail.from.address' )];
@@ -117,7 +124,7 @@ class NotifyAdminAction extends AbstractAction
      */
     protected function notifyViaSlack( Anomaly $anomaly, ?SecurityIncident $incident, ?string $webhookUrl ): void
     {
-        $webhookUrl = $webhookUrl ?? config( 'security-analytics.alerting.channels.slack.webhook_url' );
+        $webhookUrl = $webhookUrl ?? config( 'artisanpack.security-analytics.alerting.channels.slack.webhook_url' );
 
         if ( ! $webhookUrl ) {
             throw new RuntimeException( 'Slack webhook URL not configured' );

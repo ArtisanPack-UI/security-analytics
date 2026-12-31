@@ -40,6 +40,11 @@ class TerminateSessionAction extends AbstractAction
         $ip           = $config['ip'] ?? $this->getIpFromAnomaly( $anomaly );
         $terminateAll = $config['terminate_all'] ?? false;
 
+        // Rows can be left from an earlier driver, so check before deleting.
+        if ( 'database' !== config( 'session.driver' ) ) {
+            return $this->failure( __( 'Sessions can only be ended with the database session driver' ), ['sessions_terminated' => 0] );
+        }
+
         $terminated = 0;
 
         if ( $sessionId ) {
@@ -48,9 +53,14 @@ class TerminateSessionAction extends AbstractAction
         } elseif ( $userId && $terminateAll ) {
             // Terminate all sessions for user
             $terminated = $this->terminateUserSessions( $userId );
-        } elseif ( $ip ) {
-            // Terminate sessions from specific IP
+        } elseif ( $userId && $ip ) {
+            // An address can be a whole office, so stay with this user
+            $terminated = $this->terminateUserSessionsFromIp( $userId, $ip );
+        } elseif ( isset( $config['ip'] ) ) {
+            // Everyone at an address, only when that address was asked for
             $terminated = $this->terminateIpSessions( $ip );
+        } elseif ( $ip ) {
+            return $this->failure( __( 'The anomaly names no user. Set an ip in the action to end the sessions of everyone at that address.' ), ['ip' => $ip] );
         } else {
             return $this->failure( 'No session identifier provided' );
         }
@@ -145,6 +155,28 @@ class TerminateSessionAction extends AbstractAction
                 ->delete();
 
             return $deleted;
+        } catch ( Exception $e ) {
+            return 0;
+        }
+    }
+
+    /**
+     * Terminate the sessions a user has at one IP address.
+     *
+     * @since 1.2.1
+     *
+     * @param  mixed   $userId  The user whose sessions end.
+     * @param  string  $ip      The address the sessions belong to.
+     *
+     * @return int The number of ended sessions.
+     */
+    protected function terminateUserSessionsFromIp( mixed $userId, string $ip ): int
+    {
+        try {
+            return DB::table( 'sessions' )
+                ->where( 'user_id', $userId )
+                ->where( 'ip_address', $ip )
+                ->delete();
         } catch ( Exception $e ) {
             return 0;
         }

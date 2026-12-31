@@ -4,83 +4,45 @@ title: Artisan Commands
 
 # Artisan Commands
 
-Eleven commands cover processing, querying, exporting, and maintenance.
+The package schedules nothing itself. Run `php artisan help <command>` for every option.
 
-## Maintenance (schedule these)
+| Command | Purpose |
+|---|---|
+| `security:analytics:process` | Runs `--flush-metrics`, `--anomalies` and `--export-siem`, or `--all` of them |
+| `security:detect` | Prints repeated failed sign-ins and permission denials. `--notify` mails them |
+| `security:baselines:update` | Recalculates the behavior baselines of users |
+| `security:threat-feeds:sync` | Imports the configured threat feeds |
+| `security:analytics:prune` | Deletes old metrics, anomalies, alerts, indicators, incidents and profiles. Not security events |
+| `security:events:clean-urls` | Removes query strings and tokens from the addresses of events stored before 1.2.1. `--dry-run` only counts them |
+| `security:events:clear` | Deletes old security events |
+| `security:events:list` | Lists recent security events |
+| `security:events:stats` | Shows counts of security events |
+| `security:events:export` | Writes security events to a CSV or JSON file |
+| `security:report:generate` | Generates one report |
+| `security:siem:test` | Tests the SIEM connection. `--send-test` sends an event |
 
-| Command | Frequency | Purpose |
-|---|---|---|
-| `security:analytics-process` | every 5 min | Process queued metric updates, refresh aggregates |
-| `security:detect-suspicious` | every 10 min | Run anomaly detectors over recent events |
-| `security:update-baselines` | daily | Recompute per-user behavior baselines |
-| `security:prune-analytics` | daily | Delete events past the retention window |
-| `security:sync-threat-feeds` | daily | Refresh local threat indicator cache from configured feeds |
+## Scheduling
 
-Add to `app/Console/Kernel.php`:
+In `routes/console.php`:
 
 ```php
-$schedule->command('security:analytics-process')->everyFiveMinutes();
-$schedule->command('security:detect-suspicious')->everyTenMinutes();
-$schedule->command('security:update-baselines')->daily();
-$schedule->command('security:prune-analytics')->daily();
-$schedule->command('security:sync-threat-feeds')->daily();
+use Illuminate\Support\Facades\Schedule;
+
+Schedule::command( 'security:analytics:process --all' )->everyFiveMinutes();
+Schedule::command( 'security:detect --notify' )->everyTenMinutes();
+Schedule::command( 'security:baselines:update' )->daily();
+Schedule::command( 'security:threat-feeds:sync --cleanup' )->daily();
+Schedule::command( 'security:analytics:prune --all' )->daily();
+Schedule::command( 'security:events:clear --days=90 --keep-critical --force' )->daily();
 ```
 
-## Querying / inspection
+Scheduled reports need their own line, see [Reports](reports.md#scheduled-reports).
 
-| Command | Purpose |
-|---|---|
-| `security:list-events` | List recent events with filter flags |
-| `security:event-stats` | Aggregate stats (counts by type / severity / day) |
+## Examples
 
 ```bash
-php artisan security:list-events --type=authentication --severity=warning --limit=20
-php artisan security:event-stats --days=7
+php artisan security:events:list --type=authentication --severity=warning --limit=20
+php artisan security:events:stats --days=7
+php artisan security:events:export storage/app/events.csv --format=csv --days=30
+php artisan security:analytics:prune --all --dry-run
 ```
-
-## Reports
-
-| Command | Purpose |
-|---|---|
-| `security:generate-report {type}` | One-off report generation |
-
-```bash
-php artisan security:generate-report executive_summary --from=2026-04-01 --to=2026-04-30 --format=pdf
-```
-
-Schedule daily to dispatch any due `ScheduledReport`s:
-
-```php
-$schedule->command('security:generate-report')->daily();
-```
-
-## SIEM
-
-| Command | Purpose |
-|---|---|
-| `security:test-siem` | Send a synthetic test event through the configured exporter |
-| `security:export-events` | Backfill historical events to SIEM |
-
-```bash
-php artisan security:test-siem
-php artisan security:export-events --from=2026-01-01 --to=2026-02-01 --rate-limit=100
-```
-
-## Cleanup
-
-| Command | Purpose |
-|---|---|
-| `security:clear-events` | Truncate `security_events` (destructive — use with care) |
-
-```bash
-php artisan security:clear-events --confirm
-```
-
-## Exit codes
-
-All commands return:
-- `0` on success
-- `1` on user-facing error (bad input, missing config)
-- `2` on system error (DB connection, external API failure)
-
-`security:test-siem` returns `2` if the SIEM is unreachable — useful for monitoring scripts.

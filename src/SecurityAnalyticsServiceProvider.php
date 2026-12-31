@@ -49,6 +49,7 @@ use ArtisanPackUI\SecurityAnalytics\Analytics\ThreatIntelligence\ThreatIntellige
 use ArtisanPackUI\SecurityAnalytics\Authentication\Contracts\SuspiciousActivityDetectorInterface;
 use ArtisanPackUI\SecurityAnalytics\Authentication\Detection\SuspiciousActivityService;
 use ArtisanPackUI\SecurityAnalytics\Console\Commands\AnalyticsProcessCommand;
+use ArtisanPackUI\SecurityAnalytics\Console\Commands\CleanEventUrlsCommand;
 use ArtisanPackUI\SecurityAnalytics\Console\Commands\ClearSecurityEvents;
 use ArtisanPackUI\SecurityAnalytics\Console\Commands\DetectSuspiciousActivity;
 use ArtisanPackUI\SecurityAnalytics\Console\Commands\ExportSecurityEvents;
@@ -60,12 +61,20 @@ use ArtisanPackUI\SecurityAnalytics\Console\Commands\SyncThreatFeedsCommand;
 use ArtisanPackUI\SecurityAnalytics\Console\Commands\TestSiemConnectionCommand;
 use ArtisanPackUI\SecurityAnalytics\Console\Commands\UpdateBehaviorBaselinesCommand;
 use ArtisanPackUI\SecurityAnalytics\Contracts\SecurityEventLoggerInterface;
+use ArtisanPackUI\SecurityAnalytics\Events\AnomalyDetected;
+use ArtisanPackUI\SecurityAnalytics\Listeners\LogAuthenticationEvents;
+use ArtisanPackUI\SecurityAnalytics\Listeners\RespondToAnomaly;
 use ArtisanPackUI\SecurityAnalytics\Livewire\AnomalySummaryPanel;
 use ArtisanPackUI\SecurityAnalytics\Livewire\IncidentResponsePanel;
 use ArtisanPackUI\SecurityAnalytics\Livewire\ThreatTriagePanel;
 use ArtisanPackUI\SecurityAnalytics\Services\SecurityEventLogger;
+use Illuminate\Queue\Events\JobExceptionOccurred;
+use Illuminate\Queue\Events\JobProcessed;
+use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\ServiceProvider;
 use Livewire\Livewire;
+use Throwable;
 
 /**
  * Service provider for the Security Analytics package.
@@ -125,11 +134,14 @@ class SecurityAnalyticsServiceProvider extends ServiceProvider
         // routes file itself short-circuits when the dashboard is disabled.
         $this->loadRoutesFrom( __DIR__ . '/../routes/dashboard.php' );
 
+        $this->registerEventListeners();
+
         $this->registerAiLivewireComponents();
 
         if ( $this->app->runningInConsole() ) {
             $this->commands( [
                 AnalyticsProcessCommand::class,
+                CleanEventUrlsCommand::class,
                 ClearSecurityEvents::class,
                 DetectSuspiciousActivity::class,
                 ExportSecurityEvents::class,
@@ -179,6 +191,51 @@ class SecurityAnalyticsServiceProvider extends ServiceProvider
                 'description' => __( 'Suggested next steps for an open incident. Advisory only — never triggers actions.' ),
             ],
         ];
+    }
+
+    /**
+     * Connect the package's listeners to the events they are written for.
+     *
+     * @since 1.2.1
+     */
+    protected function registerEventListeners(): void
+    {
+        Event::subscribe( LogAuthenticationEvents::class );
+        Event::listen( AnomalyDetected::class, RespondToAnomaly::class );
+
+        // SIEM events are buffered in memory. Send what is left when the
+        // response is out, and after every job, because a worker lives on.
+        $this->app->terminating( fn () => $this->flushSiemBuffer() );
+        Event::listen( [JobProcessed::class, JobExceptionOccurred::class], fn () => $this->flushSiemBuffer() );
+    }
+
+    /**
+     * Send the SIEM events that are still in the buffer.
+     *
+     * @since 1.2.1
+     */
+    protected function flushSiemBuffer(): void
+    {
+        if ( ! app()->resolved( SiemExportService::class ) ) {
+            return;
+        }
+
+        try {
+            $siemExport = app( SiemExportService::class );
+            $waiting    = $siemExport->getBufferSize();
+
+            if ( 0 === $waiting ) {
+                return;
+            }
+
+            $result = $siemExport->flush( true );
+
+            if ( ! ( $result['deferred'] ?? false ) && ! ( $result['success'] ?? false ) ) {
+                Log::warning( 'Buffered security events could not be sent to SIEM', ['events' => $waiting] );
+            }
+        } catch ( Throwable $e ) {
+            report( $e );
+        }
     }
 
     /**
@@ -254,9 +311,10 @@ class SecurityAnalyticsServiceProvider extends ServiceProvider
 
         $this->app->singleton( DashboardDataProvider::class, fn () => new DashboardDataProvider() );
 
-        $this->app->singleton( ReportGenerator::class, fn () => new ReportGenerator(
+        $this->app->singleton( ReportGenerator::class, fn () => new ReportGenerator( array_merge(
+            array_filter( ['storage_path' => config( 'artisanpack.security-analytics.reporting.storage_path' )] ),
             config( 'artisanpack.security-analytics.reports', [] ),
-        ) );
+        ) ) );
 
         $this->app->singleton( SiemExportService::class, function (): SiemExportService {
             $service = new SiemExportService(

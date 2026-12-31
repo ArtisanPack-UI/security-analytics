@@ -62,13 +62,14 @@ class LockAccountAction extends AbstractAction
         if ( $incident ) {
             $incident->addAffectedUser( $userId );
             $this->logToIncident( $incident, [
+                'enforced'       => false,
                 'user_id'        => $userId,
                 'duration_hours' => $duration,
                 'reason'         => $reason,
             ] );
         }
 
-        return $this->success( "Account {$userId} locked for {$duration} hours", [
+        return $this->marked( __( 'Account :id marked as locked for :hours hours.', ['id' => $userId, 'hours' => $duration] ), 'LockAccountAction::isLocked()', [
             'user_id'        => $userId,
             'duration_hours' => $duration,
             'expires_at'     => now()->addHours( $duration )->toIso8601String(),

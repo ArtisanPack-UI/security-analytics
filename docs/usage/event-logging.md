@@ -4,102 +4,83 @@ title: Event Logging
 
 # Event Logging
 
-`SecurityEventLogger` writes structured rows to the `security_events` table. Every other subsystem in the package consumes that table — detection, alerting, reports, SIEM export.
+`SecurityEventLogger` writes structured rows to the `security_events` table. The dashboard and `security:detect` read that table.
 
 ## Logging an event
 
+Inject the contract, or resolve it from the container:
+
 ```php
-security_analytics()->logger()->log(
-    type: 'authentication',          // free-form bucket
-    name: 'login.failed',            // free-form specific event name
-    severity: 'warning',             // info | notice | warning | error | critical
-    context: [                       // serialized as JSON
-        'email'    => $request->input('email'),
-        'user_id'  => $user?->id,
-    ],
-    request: $request,               // optional — captures IP, UA, URL, session
+use ArtisanPackUI\SecurityAnalytics\Contracts\SecurityEventLoggerInterface;
+
+app( SecurityEventLoggerInterface::class )->log(
+    type: 'authentication',
+    name: 'magic_link_requested',
+    data: [ 'user_id' => $user->id ],   // stored as JSON in `details`
+    severity: 'info',                   // debug | info | warning | error | critical
 );
 ```
 
-Every field except `name` is optional. The shipped severities follow PSR-3.
+There are shortcuts for the shipped types: `authentication()`, `authorization()`, `apiAccess()`, `securityViolation()`, `roleChange()`, `permissionChange()` and `tokenManagement()`. Each takes the event name, the data and a severity.
+
+Never put passwords or tokens in `data`: it is stored as it is.
 
 ## Fields written
 
 | Column | Source |
 |---|---|
-| `event_type` | `type` arg |
-| `event_name` | `name` arg |
-| `severity` | `severity` arg |
-| `user_id` | `request->user()->id` or `context['user_id']` |
-| `ip_address` | `request->ip()` or `context['ip_address']` |
-| `user_agent` | `request->userAgent()` |
-| `url` | `request->fullUrl()` |
-| `session_id` | `request->session()->getId()` |
-| `details` | the `context` array, JSON-encoded |
-| `created_at` | automatic |
+| `event_type`, `event_name`, `severity` | the arguments |
+| `user_id` | the signed-in user, or `data['user_id']` when nobody is signed in |
+| `ip_address`, `user_agent`, `method` | the current request |
+| `url` | the address of the current request, without its query string and with tokens replaced (since 1.2.1) |
+| `details` | the `data` array |
 
-The `SecurityEvent` model exposes a `user()` relationship that resolves against `config('auth.providers.users.model')`.
+> **Note:** Rows written before 1.2.1 still hold full addresses, including password reset tokens and query strings. Run `php artisan security:events:clean-urls` once to clean them. `--dry-run` counts them first. Log files, backups and events already sent to a SIEM are not changed.
 
 ## Automatic Laravel auth event capture
 
-The bundled `LogAuthenticationEvents` listener auto-attaches to:
+Since 1.2.1 the package listens to Laravel's own authentication events and stores them as `login_success`, `login_failed`, `logout`, `lockout`, `password_reset`, `registered`, `email_verified` and `other_device_logout`. Earlier versions documented this but never connected the listener.
 
-- `Illuminate\Auth\Events\Login`
-- `Illuminate\Auth\Events\Logout`
-- `Illuminate\Auth\Events\Failed`
-- `Illuminate\Auth\Events\Lockout`
-- `Illuminate\Auth\Events\PasswordReset`
-- `Illuminate\Auth\Events\Verified`
-
-…and writes a corresponding `security_events` row. To opt out, set:
+To opt out, set this in `config/artisanpack/security-analytics.php`:
 
 ```php
-'logging' => ['auto_log_auth_events' => false],
+'logging' => [ 'auto_log_auth_events' => false ],
 ```
 
-To extend (capture more event types), implement your own listener in your app and call `security_analytics()->logger()->log(...)` from it. The package doesn't try to be exhaustive — only the auth events are auto-captured.
+Single events can be switched off in the `events` section of the config. If your app already logs these events itself, use one or the other, or each sign-in is stored twice.
+
+A failure while recording is reported to your exception handler and never stops the sign-in.
 
 ## The `SecurityEventOccurred` event
 
-After a row is written, the package dispatches a `SecurityEventOccurred` event with the new `SecurityEvent` model. Subscribe to it to trigger alerting, SIEM export, or custom downstream behavior:
+After a row is stored, the package dispatches `SecurityEventOccurred` (since 1.2.1):
 
 ```php
 use ArtisanPackUI\SecurityAnalytics\Events\SecurityEventOccurred;
 use Illuminate\Support\Facades\Event;
 
 Event::listen( SecurityEventOccurred::class, function ( SecurityEventOccurred $event ): void {
-    // $event->securityEvent — the new row
+    // $event->securityEvent is the stored row
 } );
 ```
 
-## Querying events
+Nothing in the package reacts to it: alert rules, playbooks and SIEM export work on anomalies and incidents. Stored events are not broadcast.
 
-The `SecurityEvent` model is a standard Eloquent model. Common queries:
+## Querying events
 
 ```php
 use ArtisanPackUI\SecurityAnalytics\Models\SecurityEvent;
 
-// Recent failed logins
-SecurityEvent::where('event_name', 'login.failed')
-    ->where('created_at', '>=', now()->subDay())
-    ->latest()->get();
-
-// Events for a user
-SecurityEvent::where('user_id', $user->id)->latest()->limit(100)->get();
-
-// Critical events in the last hour
-SecurityEvent::where('severity', 'critical')
-    ->where('created_at', '>=', now()->subHour())
+SecurityEvent::where( 'event_name', 'login_failed' )
+    ->where( 'created_at', '>=', now()->subDay() )
+    ->latest()
     ->get();
 ```
 
 ## Pruning
 
-Old events accumulate fast. The `security:prune-analytics` command drops rows past the configured retention window:
+Nothing is deleted automatically. Schedule the command yourself:
 
-```bash
-php artisan security:prune-analytics
-php artisan security:prune-analytics --older-than=30  # override default
+```php
+Schedule::command( 'security:events:clear --days=90 --keep-critical --force' )->daily();
 ```
-
-Schedule daily.

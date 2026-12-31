@@ -20,13 +20,7 @@ Yes. The dashboard UI requires Livewire, but everything else (logging, detection
 
 ## How much overhead does event logging add per request?
 
-Negligible for sync mode (one INSERT per event). For high-volume apps (>1k events/sec), enable async mode via:
-
-```php
-'logging' => ['async' => true],
-```
-
-…which routes logging through a queue worker. The trade-off is a small delay before events appear in the dashboard / SIEM.
+One INSERT per event, during the request. There is no queued mode.
 
 ## How does the package handle GDPR / right-to-erasure?
 
@@ -40,44 +34,17 @@ SecurityEvent::where('user_id', $userId)->update(['user_id' => null, 'details' =
 
 …drops the personal data while preserving the security signal (you still know an event happened, you just no longer know which user). For full deletion, drop the rows entirely.
 
-A future `artisanpack-ui/compliance` package will provide automated DSR handling.
-
 ## What about anomaly detection false positives?
 
-Expected and manageable. Each anomaly carries a confidence score — set your `AlertRule` matchers to filter by confidence threshold. Tune detector thresholds in config over time as you observe your environment.
+Each anomaly carries a score from 0 to 100. Filter on it in your alert rules, for example `[ 'score' => [ 'operator' => '>=', 'value' => 80 ] ]`, and tune the detectors in the config. The detectors do not learn from resolved anomalies.
 
-Anomalies are also marked as "false positive" via the dashboard. The package learns from these labels over time for the statistical / behavioral detectors.
+## Why does a "blocked" address still reach my app?
 
-## Can I throttle SIEM exports?
+The blocking actions store a mark, and your app decides what to do with it. See [Incident response](usage/incident-response.md#shipped-actions).
 
-Yes. The `ExportToSiem` job respects Laravel's rate limiting. Configure:
+## How do I write my own action?
 
-```php
-'siem' => [
-    'rate_limit' => ['attempts' => 100, 'per_seconds' => 60],
-],
-```
-
-…to cap to 100 events / minute regardless of source rate. Excess events queue until they can fit.
-
-## How do I add an action that needs DB access (lookup users, write audit rows)?
-
-Inject what you need via the constructor — your action is resolved through the container, so type-hint `EloquentModel`, services, etc., just like any class.
-
-```php
-class MyAction extends AbstractAction
-{
-    public function __construct(
-        protected \App\Services\AuditWriter $audit,
-    ) {}
-
-    public function execute( array $context ): ActionResult
-    {
-        $this->audit->record( ... );
-        return ActionResult::success();
-    }
-}
-```
+See [Custom actions](advanced/custom-actions.md).
 
 ## What's the relationship between Anomalies and SuspiciousActivities?
 

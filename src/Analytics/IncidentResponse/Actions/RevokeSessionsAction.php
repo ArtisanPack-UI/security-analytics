@@ -24,6 +24,13 @@ use Log;
 class RevokeSessionsAction extends AbstractAction
 {
     /**
+     * Whether the last run cleared the remember token.
+     *
+     * @since 1.2.1
+     */
+    protected bool $rememberTokenCleared = false;
+
+    /**
      * {@inheritdoc}
      */
     public function getName(): string
@@ -48,6 +55,14 @@ class RevokeSessionsAction extends AbstractAction
             $this->logToIncident( $incident, [
                 'user_id'          => $userId,
                 'sessions_revoked' => $revokedCount,
+            ] );
+        }
+
+        if ( 'database' !== config( 'session.driver' ) ) {
+            return $this->failure( __( 'Sessions can only be ended with the database session driver.' ), [
+                'user_id'                => $userId,
+                'sessions_revoked'       => 0,
+                'remember_token_cleared' => $this->rememberTokenCleared,
             ] );
         }
 
@@ -96,15 +111,17 @@ class RevokeSessionsAction extends AbstractAction
         }
 
         // Also invalidate any remember tokens
-        $this->invalidateRememberToken( $userId );
+        $this->rememberTokenCleared = $this->invalidateRememberToken( $userId );
 
         return $count;
     }
 
     /**
      * Invalidate remember token for a user.
+     *
+     * @return bool Whether a token was cleared.
      */
-    protected function invalidateRememberToken( int $userId ): void
+    protected function invalidateRememberToken( int $userId ): bool
     {
         $userModel = config( 'auth.providers.users.model', 'App\\Models\\User' );
 
@@ -112,7 +129,8 @@ class RevokeSessionsAction extends AbstractAction
             $user = $userModel::find( $userId );
             if ( $user && method_exists( $user, 'setRememberToken' ) ) {
                 $user->setRememberToken( null );
-                $user->save();
+
+                return (bool) $user->save();
             }
         } catch ( Exception $e ) {
             // User model may not exist or have remember token
@@ -121,5 +139,7 @@ class RevokeSessionsAction extends AbstractAction
                 'error'   => $e->getMessage(),
             ] );
         }
+
+        return false;
     }
 }

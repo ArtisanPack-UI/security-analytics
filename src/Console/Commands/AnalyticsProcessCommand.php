@@ -137,23 +137,21 @@ class AnalyticsProcessCommand extends Command
 
         $this->info( 'Exporting events to SIEM...' );
 
-        // Flush any buffered events
-        $result = $this->siemExport->flush();
+        // With batching on, the exports below only fill the buffer.
+        $anomalies = $this->siemExport->exportRecentAnomalies( 1 );
+        $incidents = $this->siemExport->exportRecentIncidents( 1 );
+        $flushed   = $this->siemExport->flush();
 
-        $exported = $result['exported'] ?? $result['flushed'] ?? 0;
+        $exported = 0;
+
+        foreach ( [$anomalies, $incidents, $flushed, ...( $anomalies['flush_results'] ?? [] ), ...( $incidents['flush_results'] ?? [] )] as $result ) {
+            $exported += (int) ( $result['exported'] ?? 0 );
+        }
 
         $this->info( "Exported {$exported} events to SIEM." );
 
-        // Export recent anomalies
-        $anomalyResult   = $this->siemExport->exportRecentAnomalies( 1 );
-        $anomalyExported = $anomalyResult['exported'] ?? 0;
-
-        $this->info( "Exported {$anomalyExported} recent anomalies." );
-
-        // Export recent incidents
-        $incidentResult   = $this->siemExport->exportRecentIncidents( 1 );
-        $incidentExported = $incidentResult['exported'] ?? 0;
-
-        $this->info( "Exported {$incidentExported} recent incidents." );
+        if ( $this->siemExport->getBufferSize() > 0 ) {
+            $this->error( __( ':count events could not be sent to SIEM.', ['count' => $this->siemExport->getBufferSize()] ) );
+        }
     }
 }

@@ -7,6 +7,59 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.1] - 2026-12-30
+
+### Upgrade notes
+
+Several documented features never worked and start working with this release. Check these before you update:
+
+- **Sign-ins are recorded.** Laravel's auth events now add rows to `security_events`. Set `logging.auto_log_auth_events` to `false` if your app records them itself, and schedule `security:events:clear`, because nothing is pruned automatically.
+- **Detected anomalies open incidents, and run your active alert rules and playbooks.** Alert rules still need `SECURITY_ALERTS_ENABLED=true`. The built-in default actions do not run on this path. Review active playbooks, and remove your own `AnomalyDetected` listener if it did the same.
+- **Blocking actions are still not enforced by the package.** They store a mark that your app has to check. They now say so.
+- **SIEM events that used to be lost are delivered**, so expect more traffic when SIEM export is on.
+- **A report asked for as PDF is saved as `.html`.** It always was HTML.
+- **Rows stored earlier keep their full addresses**, including password reset tokens and query strings. Run `php artisan security:events:clean-urls` once to clean them. Log files, backups and events already sent to a SIEM are not changed.
+- **A published config file still has `alerting` and `dashboard` twice.** See `docs/installation/configuration.md` for how to merge them.
+
+### Security
+
+- Event addresses are stored without their query string, and with reset tokens and similar values replaced. Password reset links were readable in `security_events` and in the security log.
+- Pipes, backslashes and line breaks are escaped in CEF and LEEF headers, so text from a visitor can no longer forge fields or events in the SIEM.
+- Threat feeds import only valid, public entries. An entry such as `127.0.0.1` or `10.0.0.1` marked the app's own server or network as a threat.
+- `terminate_session` ends the sessions of the affected user only. It ended the sessions of everyone at the same address.
+
+### Added
+
+- `SuspiciousActivityNotification`, which `security:detect --notify` needed. The same pattern is mailed once per `alerting.throttleMinutes`. Closes #32.
+- `security:events:clean-urls`, which removes query strings and tokens from the addresses of stored events.
+- `ScheduledReport::getReportPeriod()`.
+
+### Changed
+
+- Results of `block_ip`, `block_user`, `lock_account`, `rate_limit_ip`, `require_2fa`, `force_password_reset` and `enable_enhanced_logging` say that the app has to check the mark, and carry `enforced => false`. `block_ip` and `rate_limit_ip` refuse the server's own address.
+- `revoke_sessions` and `terminate_session` fail when the session driver is not `database`, instead of reporting success.
+- `AnomalyDetectionService::autoResolveOld()` leaves high and critical anomalies open.
+- `IncidentResponder::respond()` reuses the incident an anomaly already has.
+
+### Fixed
+
+- `LogAuthenticationEvents` is connected, and `SecurityEventOccurred` is dispatched for every stored event.
+- `AnomalyDetected` runs alert rules and incident response.
+- The duplicate `alerting` and `dashboard` sections in the config file are merged, so channels, cooldown, escalation, refresh interval and widgets take effect.
+- `notify_admin` uses the configured recipients and Slack address.
+- Pending approvals are listed in later requests.
+- The `siem.batch` settings are read, and buffered events are sent at the end of a request, job or command.
+- The webhook exporter no longer crashes on anomalies and incidents in CEF and LEEF format.
+- `CustomFeedProvider` finds the indicators it imported.
+- `GenerateScheduledReport`, `security:report:generate` and the compliance report no longer crash.
+- Scheduled reports cover the period of their schedule and plan the next run from the cron expression.
+- A SIEM exporter that fails is tried again on its own, after a pause, and no longer makes the others receive events twice.
+- A scheduled report that did not reach every recipient is tried again for the ones it missed.
+- `security:report:generate --output` no longer deletes the report when the path is the one the generator writes to.
+- Monthly schedules no longer skip a month when they are planned on day 29 to 31.
+- `SecurityAnalytics::version()` returns the package version.
+- The documentation describes the real API, commands and config.
+
 ## [1.2.0] - 2026-09-02
 
 ### Added

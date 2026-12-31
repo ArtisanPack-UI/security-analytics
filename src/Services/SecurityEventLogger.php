@@ -16,9 +16,12 @@ declare( strict_types=1 );
 namespace ArtisanPackUI\SecurityAnalytics\Services;
 
 use ArtisanPackUI\SecurityAnalytics\Contracts\SecurityEventLoggerInterface;
+use ArtisanPackUI\SecurityAnalytics\Events\SecurityEventOccurred;
 use ArtisanPackUI\SecurityAnalytics\Models\SecurityEvent;
+use ArtisanPackUI\SecurityAnalytics\Support\UrlSanitizer;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Log;
+use Throwable;
 
 class SecurityEventLogger implements SecurityEventLoggerInterface
 {
@@ -42,10 +45,10 @@ class SecurityEventLogger implements SecurityEventLoggerInterface
             'event_type'  => $type,
             'event_name'  => $name,
             'severity'    => $severity,
-            'user_id'     => auth()->id(),
+            'user_id'     => $this->resolveUserId( $data ),
             'ip_address'  => $ipAddress,
             'user_agent'  => $request?->userAgent(),
-            'url'         => $request?->getRequestUri(),
+            'url'         => UrlSanitizer::fromRequest( $request ),
             'method'      => $request?->method(),
             'details'     => $data,
             'fingerprint' => SecurityEvent::generateFingerprint( $type, $name, $ipAddress ),
@@ -55,6 +58,11 @@ class SecurityEventLogger implements SecurityEventLoggerInterface
 
         if ( $this->shouldStoreInDatabase() ) {
             $event = SecurityEvent::create( $eventData );
+        }
+
+        // Announce first: writing to the log channel can throw.
+        if ( null !== $event ) {
+            $this->announce( $event );
         }
 
         $this->logToChannel( $type, $name, $severity, $eventData );
@@ -309,6 +317,49 @@ class SecurityEventLogger implements SecurityEventLoggerInterface
         }
 
         return $query->delete();
+    }
+
+    /**
+     * Tell the rest of the app that an event was stored.
+     *
+     * A listener that throws is reported, because logging an event must never
+     * break the action that is being logged.
+     *
+     * @since 1.2.1
+     *
+     * @param  SecurityEvent  $event  The stored event.
+     */
+    protected function announce( SecurityEvent $event ): void
+    {
+        try {
+            event( SecurityEventOccurred::fromSecurityEvent( $event ) );
+        } catch ( Throwable $e ) {
+            report( $e );
+        }
+    }
+
+    /**
+     * Get the user an event belongs to.
+     *
+     * A failed sign-in has no signed-in user, but Laravel may know which
+     * account was tried. Without it, the failed sign-ins per user check never
+     * finds anything.
+     *
+     * @since 1.2.1
+     *
+     * @param  array<string, mixed>  $data  The event details.
+     *
+     * @return int|string|null
+     */
+    protected function resolveUserId( array $data ): int|string|null
+    {
+        $userId = auth()->id() ?? $data['user_id'] ?? null;
+
+        if ( is_float( $userId ) && floor( $userId ) === $userId ) {
+            return (int) $userId;
+        }
+
+        return is_int( $userId ) || ( is_string( $userId ) && is_numeric( $userId ) ) ? $userId : auth()->id();
     }
 
     /**

@@ -4,88 +4,65 @@ title: Alerting
 
 # Alerting
 
-`AlertManager` routes alerts to one or more channels based on `AlertRule` definitions. Each alert delivery is captured in `AlertHistory` for audit.
+`AlertManager` sends an anomaly to the channels of every `AlertRule` that matches it, and records each delivery in `AlertHistory`.
 
-## Shipped channels
+Alerting is **off by default**. Set `SECURITY_ALERTS_ENABLED=true` to turn it on.
 
-| Channel | Use case |
-|---|---|
-| `DatabaseChannel` | Default — stores in `alert_history`, no external system needed |
-| `EmailChannel` | Sends via Laravel's mail layer |
-| `SlackChannel` | Slack incoming webhook |
-| `TeamsChannel` | Microsoft Teams incoming webhook |
-| `PagerDutyChannel` | PagerDuty integration |
-| `OpsGenieChannel` | OpsGenie integration |
-| `SmsChannel` | SMS via configured driver (Twilio, etc.) |
-| `WebhookChannel` | Generic HTTP POST |
+## When alerts are sent
 
-Each channel is independently configured and toggled in `config('artisanpack.security-analytics.alerting.channels')`.
+Since 1.2.1 the package listens to `AnomalyDetected` and runs the active rules for every new anomaly. With no rules nothing is sent. Alerts go out during the call that detected the anomaly, so run detection on a queue or from the scheduler.
 
-## Sending an alert
+Security events in `security_events` do not trigger alert rules.
 
-```php
-security_analytics()->alerts()->send(
-    channel: 'slack',
-    title: 'Suspicious activity detected',
-    message: 'User 42 attempted to escalate privileges.',
-    severity: 'high',
-    context: [ 'user_id' => 42, 'detector' => 'privilege_escalation' ],
-);
-```
-
-To fan out to multiple channels:
-
-```php
-security_analytics()->alerts()->broadcast(
-    channels: ['slack', 'email', 'pagerduty'],
-    title: '...',
-    message: '...',
-);
-```
-
-## Rule-driven alerts
-
-For typical workflows, you don't send alerts manually — you define `AlertRule` records that fire on matching events:
+## Rules
 
 ```php
 use ArtisanPackUI\SecurityAnalytics\Models\AlertRule;
 
-AlertRule::create([
-    'name'      => 'Critical events to PagerDuty',
-    'matcher'   => ['severity' => 'critical'],
-    'channels'  => ['pagerduty', 'slack'],
+AlertRule::create( [
+    'name'             => 'Critical anomalies',
+    'conditions'       => [ 'severity' => [ 'high', 'critical' ] ],
+    'severity'         => 'critical',
+    'channels'         => [ 'email', 'slack' ],
+    'recipients'       => [ 'email' => [ 'security@example.com' ] ],
+    'is_active'        => true,
     'cooldown_minutes' => 30,
-    'enabled'   => true,
-]);
+] );
 ```
 
-The bundled `SendSecurityAlert` job listens to `SecurityEventOccurred` / `AnomalyDetected` events and checks each rule. Matched rules dispatch to their channels (subject to the cooldown).
+`conditions` can use `category`, `severity`, `score`, `detector`, `user_id` and any key of the anomaly's metadata. A value must match exactly, an array lists accepted values, and `[ 'operator' => '>=', 'value' => 80 ]` compares. All conditions must hold.
 
-## Cooldowns
+## Channels
 
-Cooldowns prevent alert storms. If a rule has fired in the last `cooldown_minutes` for the same matcher key (e.g. same IP, same user, same event type), the duplicate fire is suppressed.
-
-## Alert history
-
-`AlertHistory` records every fired alert with the channel, the rule that triggered it, the payload, and the delivery result. Query it via the dashboard at `/security/alerts` or directly:
+`email`, `slack` and `pagerduty` are registered from `alerting.channels` in the config. The package also ships `DatabaseChannel`, `TeamsChannel`, `OpsGenieChannel`, `SmsChannel` and `WebhookChannel`, which you register yourself:
 
 ```php
-use ArtisanPackUI\SecurityAnalytics\Models\AlertHistory;
+use ArtisanPackUI\SecurityAnalytics\Analytics\Alerting\AlertManager;
+use ArtisanPackUI\SecurityAnalytics\Analytics\Alerting\Channels\TeamsChannel;
 
-AlertHistory::where('severity', 'critical')->latest()->limit(50)->get();
-AlertHistory::where('channel', 'pagerduty')->where('created_at', '>=', now()->subDay())->get();
+$this->app->afterResolving( AlertManager::class, function ( AlertManager $alerts ): void {
+    $alerts->registerChannel( new TeamsChannel( [
+        'enabled'     => true,
+        'webhook_url' => config( 'services.teams.security_webhook' ),
+    ] ) );
+} );
 ```
 
-## Acknowledgment
-
-Alerts can be acknowledged (manually or via integration callback):
+## Sending an alert without a rule
 
 ```php
-$alert->acknowledge( actor: $user, note: 'Investigated — false positive.' );
+app( AlertManager::class )->sendDirectAlert( $anomaly, [ 'email' ], [ 'security@example.com' ] );
 ```
 
-Sets `acknowledged_at`, `acknowledged_by_id`, and `acknowledgment_note`. The dashboard surfaces unacknowledged critical alerts prominently.
+## History and acknowledgement
 
-## Building a custom channel
+```php
+$alerts = app( AlertManager::class );
 
-Implement `AlertChannelInterface` (`send`, `isAvailable`, `getName`) and register your class. See [Custom channels](../advanced/custom-channels.md).
+$alerts->getUnacknowledged( 'critical' );
+$alerts->acknowledge( $alertId, $user->id );
+```
+
+## Suspicious sign-in mails
+
+`php artisan security:detect --notify` is separate from the rules. It mails repeated failed sign-ins and permission denials to `alerting.recipients` (`SECURITY_ALERT_RECIPIENTS`, comma separated). The same pattern is mailed at most once per `alerting.throttleMinutes`.

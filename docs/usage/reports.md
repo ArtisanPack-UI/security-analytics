@@ -4,62 +4,70 @@ title: Reports
 
 # Reports
 
-`ReportGenerator` produces structured reports against the `security_events` and related tables. Six report types ship.
+`ReportGenerator` builds reports from the package's tables.
 
-## Shipped report types
+## Report types
 
-| Type | Audience | Contents |
-|---|---|---|
-| `ExecutiveSummaryReport` | Leadership | Headline metrics, period-over-period delta, incident count |
-| `IncidentReport` | Security team | Per-incident detail with timeline + actions taken |
-| `ComplianceReport` | Audit / GRC | Access logs, authentication trail, retention compliance |
-| `ThreatReport` | Security team | Threat intel matches, top attackers, malicious IP/URL list |
-| `TrendReport` | Security team | Time-series breakdown of event volume by type / severity |
-| `UserActivityReport` | IT / managers | Per-user activity summary, anomaly history |
+`executive_summary`, `threat_report`, `incident_report`, `compliance_report`, `user_activity` and `trend_report`.
+
+The compliance report counts `security_metrics` rows in the `compliance` category. The package records none itself, so the report shows zero until your app does.
+
+## Formats
+
+`html`, `csv` and `json`. The shipped reports have **no PDF renderer**: when `pdf` is asked for, you get HTML, saved and labelled as HTML since 1.2.1. Earlier versions named that file `.pdf`. A report class of your own can return a real PDF from `toPdf()`.
 
 ## Generating on demand
 
 ```php
-$report = security_analytics()->reports()->generate(
-    type: 'executive_summary',
-    from: now()->subMonth(),
-    to: now(),
-    format: 'pdf',   // pdf | csv | json
-);
+use ArtisanPackUI\SecurityAnalytics\Analytics\Reports\ReportGenerator;
 
-$report->disk;   // 'local'
-$report->path;   // 'security-reports/executive-summary-2026-04-18-to-2026-05-18.pdf'
-$report->url();  // pre-signed URL when the disk supports it
+$report = app( ReportGenerator::class )->generate( 'executive_summary', [
+    'start_date' => now()->subMonth(),
+    'end_date'   => now(),
+    'format'     => 'html',
+] );
+
+$report['path'];     // the file, in reporting.storage_path
+$report['format'];   // what the file really is
+$report['data'];     // the numbers
 ```
 
-The format list and storage location are configurable in `config('artisanpack.security-analytics.reports')`.
+From the command line:
 
-## Scheduling reports
+```bash
+php artisan security:report:generate executive_summary --from=2026-04-01 --to=2026-04-30 --format=html
+php artisan security:report:generate threat_report --format=csv --output=/path/threats.csv
+php artisan security:report:generate incident_report --format=html --email=security@example.com
+```
 
-`ScheduledReport` rows drive recurring generation:
+## Scheduled reports
 
 ```php
 use ArtisanPackUI\SecurityAnalytics\Models\ScheduledReport;
 
-ScheduledReport::create([
-    'type'       => 'executive_summary',
-    'frequency'  => 'weekly',    // daily | weekly | monthly
-    'format'     => 'pdf',
-    'recipients' => ['ciso@example.com', 'cto@example.com'],
-    'enabled'    => true,
-]);
+ScheduledReport::create( [
+    'name'            => 'Weekly summary',
+    'report_type'     => 'executive_summary',
+    'format'          => 'html',
+    'cron_expression' => '0 6 * * 1',
+    'recipients'      => [ 'security@example.com' ],
+    'is_active'       => true,
+    'next_run_at'     => now(),
+] );
 ```
 
-The `GenerateScheduledReport` job runs on schedule (`$schedule->command('security:generate-report')` daily) and dispatches each due `ScheduledReport`. The generated file lands on the configured disk; recipients get an email with a download link.
+The package does not run them by itself. Add this to your scheduler:
 
-## CLI invocation
-
-```bash
-php artisan security:generate-report executive_summary --from=2026-04-01 --to=2026-04-30 --format=pdf
+```php
+Schedule::call( fn () => app( ReportGenerator::class )->runDueReports() )->everyFifteenMinutes();
 ```
 
-Useful for one-off generation outside the scheduled cycle.
+A daily, weekly or monthly schedule covers the previous day, week or month. Other schedules cover the last seven full days. `start_date` and `end_date` in `options` override that, together or one at a time. The report is mailed as an attachment.
 
-## Building a custom report
+## Your own report
 
-Implement `ReportInterface` (`generate`, `getName`, `getSupportedFormats`) or subclass `AbstractReport` for the common shape (date range, format selection, file output). Bind your class in a service provider and register via `ReportGenerator::extend('my_report', MyReport::class)`.
+Extend `AbstractReport` and register it:
+
+```php
+app( ReportGenerator::class )->registerReportType( 'my_report', MyReport::class );
+```
