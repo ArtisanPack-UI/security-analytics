@@ -26,10 +26,19 @@ use ArtisanPackUI\SecurityAnalytics\Models\Anomaly;
 use ArtisanPackUI\SecurityAnalytics\Models\ResponsePlaybook;
 use ArtisanPackUI\SecurityAnalytics\Models\SecurityIncident;
 use Exception;
+use Illuminate\Contracts\Cache\LockProvider;
+use Illuminate\Contracts\Cache\LockTimeoutException;
 use RuntimeException;
 
 class IncidentResponder
 {
+    /**
+     * Cache key of the list of queued approvals.
+     *
+     * @since 1.2.1
+     */
+    protected const APPROVAL_INDEX = 'incident_response_approvals';
+
     /**
      * @var array<string, ResponseActionInterface>
      */
@@ -214,6 +223,7 @@ class IncidentResponder
         // Clear the approval
         cache()->forget( "incident_response_approval:{$approvalId}" );
         unset( $this->pendingApprovals[ $approvalId ] );
+        $this->updateApprovalIndex( remove: $approvalId );
 
         return array_merge( $result, [
             'approved_by' => $approvedBy,
@@ -236,6 +246,7 @@ class IncidentResponder
 
         cache()->forget( "incident_response_approval:{$approvalId}" );
         unset( $this->pendingApprovals[ $approvalId ] );
+        $this->updateApprovalIndex( remove: $approvalId );
 
         return [
             'success'     => true,
@@ -253,6 +264,16 @@ class IncidentResponder
      */
     public function getPendingApprovals(): array
     {
+        foreach ( $this->approvalIndex() as $approvalId ) {
+            $pending = cache()->get( "incident_response_approval:{$approvalId}" );
+
+            if ( is_array( $pending ) ) {
+                $this->pendingApprovals[ $approvalId ] = $pending;
+            } else {
+                unset( $this->pendingApprovals[ $approvalId ] );
+            }
+        }
+
         return $this->pendingApprovals;
     }
 
@@ -440,6 +461,7 @@ class IncidentResponder
             $this->pendingApprovals[ $approvalId ],
             now()->addHours( 24 ),
         );
+        $this->updateApprovalIndex( add: $approvalId );
 
         return [
             'success'          => false,
@@ -447,6 +469,58 @@ class IncidentResponder
             'approval_id'      => $approvalId,
             'message'          => "Action '{$actionName}' requires approval",
         ];
+    }
+
+    /**
+     * Get the ids of the approvals that were queued, by any request.
+     *
+     * @since 1.2.1
+     *
+     * @return array<int, string>
+     */
+    protected function approvalIndex(): array
+    {
+        $ids = cache()->get( self::APPROVAL_INDEX, [] );
+
+        return is_array( $ids ) ? $ids : [];
+    }
+
+    /**
+     * Add an approval to the shared list or take it off.
+     *
+     * @since 1.2.1
+     *
+     * @param  string|null  $add     The approval that was queued.
+     * @param  string|null  $remove  The approval that was decided.
+     */
+    protected function updateApprovalIndex( ?string $add = null, ?string $remove = null ): void
+    {
+        $update = function () use ( $add, $remove ): void {
+            $ids = array_filter(
+                $this->approvalIndex(),
+                fn ( string $id ): bool => $id !== $remove && cache()->has( "incident_response_approval:{$id}" ),
+            );
+
+            if ( null !== $add ) {
+                $ids[] = $add;
+            }
+
+            // Outlives every approval on it, which last 24 hours.
+            cache()->put( self::APPROVAL_INDEX, array_values( array_unique( $ids ) ), now()->addHours( 25 ) );
+        };
+
+        if ( ! cache()->getStore() instanceof LockProvider ) {
+            $update();
+
+            return;
+        }
+
+        try {
+            cache()->lock( self::APPROVAL_INDEX . ':lock', 5 )->block( 3, $update );
+        } catch ( LockTimeoutException ) {
+            // A rare lost entry in the list is better than a lost approval.
+            $update();
+        }
     }
 
     /**
