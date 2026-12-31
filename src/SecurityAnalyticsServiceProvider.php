@@ -49,6 +49,7 @@ use ArtisanPackUI\SecurityAnalytics\Analytics\ThreatIntelligence\ThreatIntellige
 use ArtisanPackUI\SecurityAnalytics\Authentication\Contracts\SuspiciousActivityDetectorInterface;
 use ArtisanPackUI\SecurityAnalytics\Authentication\Detection\SuspiciousActivityService;
 use ArtisanPackUI\SecurityAnalytics\Console\Commands\AnalyticsProcessCommand;
+use ArtisanPackUI\SecurityAnalytics\Console\Commands\CleanEventUrlsCommand;
 use ArtisanPackUI\SecurityAnalytics\Console\Commands\ClearSecurityEvents;
 use ArtisanPackUI\SecurityAnalytics\Console\Commands\DetectSuspiciousActivity;
 use ArtisanPackUI\SecurityAnalytics\Console\Commands\ExportSecurityEvents;
@@ -140,6 +141,7 @@ class SecurityAnalyticsServiceProvider extends ServiceProvider
         if ( $this->app->runningInConsole() ) {
             $this->commands( [
                 AnalyticsProcessCommand::class,
+                CleanEventUrlsCommand::class,
                 ClearSecurityEvents::class,
                 DetectSuspiciousActivity::class,
                 ExportSecurityEvents::class,

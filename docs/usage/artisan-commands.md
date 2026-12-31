@@ -13,6 +13,7 @@ The package schedules nothing itself. Run `php artisan help <command>` for every
 | `security:baselines:update` | Recalculates the behavior baselines of users |
 | `security:threat-feeds:sync` | Imports the configured threat feeds |
 | `security:analytics:prune` | Deletes old metrics, anomalies, alerts, indicators, incidents and profiles. Not security events |
+| `security:events:clean-urls` | Removes query strings and tokens from the addresses of events stored before 1.2.1. `--dry-run` only counts them |
 | `security:events:clear` | Deletes old security events |
 | `security:events:list` | Lists recent security events |
 | `security:events:stats` | Shows counts of security events |

@@ -16,6 +16,8 @@ declare( strict_types=1 );
 namespace ArtisanPackUI\SecurityAnalytics\Support;
 
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Route;
+use Throwable;
 
 /**
  * Turns a request into an address that is safe to keep in an audit trail.
@@ -72,11 +74,57 @@ class UrlSanitizer
             return null;
         }
 
-        $path = explode( '?', $request->getRequestUri(), 2 )[0];
+        return self::clean( $request->getRequestUri(), self::secretRouteValues( $request ) );
+    }
+
+    /**
+     * Clean an address that was stored before addresses were sanitized.
+     *
+     * The address is matched against the app's routes, so a secret is also
+     * found when only the name of its route parameter gives it away.
+     *
+     * @since 1.2.1
+     *
+     * @param  string       $url     The stored address.
+     * @param  string|null  $method  The request method, when it is known.
+     *
+     * @return string The address without its query string and secrets.
+     */
+    public static function fromStored( string $url, ?string $method = null ): string
+    {
+        $secrets = [];
+
+        try {
+            $request = Request::create( $url, $method ?? 'GET' );
+            $route   = Route::getRoutes()->match( $request );
+
+            $request->setRouteResolver( fn () => $route );
+
+            $secrets = self::secretRouteValues( $request );
+        } catch ( Throwable ) {
+            // The route is gone or the address is malformed: the patterns
+            // below still apply.
+        }
+
+        return self::clean( $url, $secrets );
+    }
+
+    /**
+     * Remove the query string and replace secret segments.
+     *
+     * @since 1.2.1
+     *
+     * @param  string              $address  The address to clean.
+     * @param  array<int, string>  $secrets  Values of secret route parameters.
+     *
+     * @return string
+     */
+    protected static function clean( string $address, array $secrets ): string
+    {
+        $path = explode( '?', $address, 2 )[0];
         $path = explode( '#', $path, 2 )[0];
 
         $segments = explode( '/', $path );
-        $secrets  = self::secretRouteValues( $request );
         $previous = '';
 
         foreach ( $segments as $index => $segment ) {

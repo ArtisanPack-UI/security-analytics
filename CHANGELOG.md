@@ -18,7 +18,7 @@ Several documented features never worked and start working with this release. Ch
 - **Blocking actions are still not enforced by the package.** They store a mark that your app has to check. They now say so.
 - **SIEM events that used to be lost are delivered**, so expect more traffic when SIEM export is on.
 - **A report asked for as PDF is saved as `.html`.** It always was HTML.
-- **Rows stored earlier keep their full addresses**, including password reset tokens and query strings. Clean or delete them.
+- **Rows stored earlier keep their full addresses**, including password reset tokens and query strings. Run `php artisan security:events:clean-urls` once to clean them. Log files, backups and events already sent to a SIEM are not changed.
 - **A published config file still has `alerting` and `dashboard` twice.** See `docs/installation/configuration.md` for how to merge them.
 
 ### Security
@@ -31,6 +31,7 @@ Several documented features never worked and start working with this release. Ch
 ### Added
 
 - `SuspiciousActivityNotification`, which `security:detect --notify` needed. The same pattern is mailed once per `alerting.throttleMinutes`. Closes #32.
+- `security:events:clean-urls`, which removes query strings and tokens from the addresses of stored events.
 - `ScheduledReport::getReportPeriod()`.
 
 ### Changed

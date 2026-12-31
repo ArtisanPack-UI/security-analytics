@@ -35,7 +35,7 @@ Never put passwords or tokens in `data`: it is stored as it is.
 | `url` | the address of the current request, without its query string and with tokens replaced (since 1.2.1) |
 | `details` | the `data` array |
 
-> **Note:** Rows written before 1.2.1 still hold full addresses, including password reset tokens and query strings. Delete them with `security:events:clear`, or clean the `url` column yourself.
+> **Note:** Rows written before 1.2.1 still hold full addresses, including password reset tokens and query strings. Run `php artisan security:events:clean-urls` once to clean them. `--dry-run` counts them first. Log files, backups and events already sent to a SIEM are not changed.
 
 ## Automatic Laravel auth event capture
 
