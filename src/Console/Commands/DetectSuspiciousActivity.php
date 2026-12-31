@@ -19,6 +19,7 @@ use ArtisanPackUI\SecurityAnalytics\Contracts\SecurityEventLoggerInterface;
 use ArtisanPackUI\SecurityAnalytics\Notifications\SuspiciousActivityNotification;
 use Illuminate\Console\Command;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Notification;
 
 class DetectSuspiciousActivity extends Command
@@ -120,21 +121,51 @@ class DetectSuspiciousActivity extends Command
 
         $recipients = $alertingConfig['recipients'] ?? '';
 
-        if ( empty( $recipients ) ) {
+        $recipientsArray = is_string( $recipients )
+            ? array_values( array_filter( array_map( 'trim', explode( ',', $recipients ) ) ) )
+            : (array) $recipients;
+
+        if ( [] === $recipientsArray ) {
             $this->warn( 'No alert recipients configured.' );
+
+            return;
+        }
+
+        $throttle = (int) ( $alertingConfig['throttleMinutes'] ?? 15 );
+
+        if ( $throttle > 0 ) {
+            $suspicious = $suspicious->reject( fn ( array $item ): bool => Cache::has( $this->throttleKey( $item ) ) )->values();
+        }
+
+        if ( $suspicious->isEmpty() ) {
+            $this->info( __( 'These patterns were already mailed in the last :minutes minutes.', ['minutes' => $throttle] ) );
 
             return;
         }
 
         $this->info( 'Sending notifications...' );
 
-        $recipientsArray = is_string( $recipients )
-            ? array_filter( array_map( 'trim', explode( ',', $recipients ) ) )
-            : (array) $recipients;
-
         Notification::route( 'mail', $recipientsArray )
             ->notify( new SuspiciousActivityNotification( $suspicious ) );
 
+        if ( $throttle > 0 ) {
+            $suspicious->each( fn ( array $item ) => Cache::put( $this->throttleKey( $item ), true, now()->addMinutes( $throttle ) ) );
+        }
+
         $this->info( 'Notifications sent to: ' . implode( ', ', $recipientsArray ) );
+    }
+
+    /**
+     * Get the cache key that marks a pattern as mailed.
+     *
+     * @since 1.2.1
+     *
+     * @param  array<string, mixed>  $item  The pattern.
+     *
+     * @return string
+     */
+    protected function throttleKey( array $item ): string
+    {
+        return 'security_detect_notified:' . sha1( implode( '|', [$item['type'] ?? '', $item['ip_address'] ?? '', $item['user_id'] ?? ''] ) );
     }
 }
