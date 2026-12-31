@@ -16,10 +16,12 @@ declare( strict_types=1 );
 namespace ArtisanPackUI\SecurityAnalytics\Services;
 
 use ArtisanPackUI\SecurityAnalytics\Contracts\SecurityEventLoggerInterface;
+use ArtisanPackUI\SecurityAnalytics\Events\SecurityEventOccurred;
 use ArtisanPackUI\SecurityAnalytics\Models\SecurityEvent;
 use ArtisanPackUI\SecurityAnalytics\Support\UrlSanitizer;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Log;
+use Throwable;
 
 class SecurityEventLogger implements SecurityEventLoggerInterface
 {
@@ -59,6 +61,10 @@ class SecurityEventLogger implements SecurityEventLoggerInterface
         }
 
         $this->logToChannel( $type, $name, $severity, $eventData );
+
+        if ( null !== $event ) {
+            $this->announce( $event );
+        }
 
         return $event;
     }
@@ -310,6 +316,25 @@ class SecurityEventLogger implements SecurityEventLoggerInterface
         }
 
         return $query->delete();
+    }
+
+    /**
+     * Tell the rest of the app that an event was stored.
+     *
+     * A listener that throws is reported, because logging an event must never
+     * break the action that is being logged.
+     *
+     * @since 1.2.1
+     *
+     * @param  SecurityEvent  $event  The stored event.
+     */
+    protected function announce( SecurityEvent $event ): void
+    {
+        try {
+            event( SecurityEventOccurred::fromSecurityEvent( $event ) );
+        } catch ( Throwable $e ) {
+            report( $e );
+        }
     }
 
     /**
