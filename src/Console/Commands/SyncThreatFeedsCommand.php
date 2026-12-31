@@ -15,6 +15,7 @@ declare( strict_types=1 );
 
 namespace ArtisanPackUI\SecurityAnalytics\Console\Commands;
 
+use ArtisanPackUI\SecurityAnalytics\Analytics\ThreatIntelligence\Support\FeedEntryValidator;
 use ArtisanPackUI\SecurityAnalytics\Analytics\ThreatIntelligence\ThreatIntelligenceService;
 use ArtisanPackUI\SecurityAnalytics\Models\ThreatIndicator;
 use Exception;
@@ -104,7 +105,17 @@ class SyncThreatFeedsCommand extends Command
                 return 0;
             }
 
-            $imported = $this->threatIntel->importIndicators( $indicators, $this->getFeedSource( $feedUrl ) );
+            $accepted = array_filter(
+                $indicators,
+                fn ( mixed $indicator ): bool => is_array( $indicator )
+                    && FeedEntryValidator::accepts( $indicator['type'] ?? null, $indicator['value'] ?? null ),
+            );
+
+            if ( count( $accepted ) < count( $indicators ) ) {
+                $this->warn( __( 'Skipped :count entries that are invalid or not public.', ['count' => count( $indicators ) - count( $accepted )] ) );
+            }
+
+            $imported = $this->threatIntel->importIndicators( $accepted, $this->getFeedSource( $feedUrl ) );
 
             $this->info( "Imported {$imported} indicators from feed." );
 

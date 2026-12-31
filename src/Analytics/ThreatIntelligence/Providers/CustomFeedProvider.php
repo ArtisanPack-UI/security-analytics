@@ -15,6 +15,7 @@ declare( strict_types=1 );
 
 namespace ArtisanPackUI\SecurityAnalytics\Analytics\ThreatIntelligence\Providers;
 
+use ArtisanPackUI\SecurityAnalytics\Analytics\ThreatIntelligence\Support\FeedEntryValidator;
 use ArtisanPackUI\SecurityAnalytics\Models\ThreatIndicator;
 use Exception;
 use Illuminate\Support\Facades\Http;
@@ -124,6 +125,7 @@ class CustomFeedProvider extends AbstractProvider
                 'success'      => true,
                 'imported'     => $imported,
                 'total_parsed' => count( $indicators ),
+                'skipped'      => count( $indicators ) - $imported,
             ];
         } catch ( Exception $e ) {
             return [
@@ -155,7 +157,7 @@ class CustomFeedProvider extends AbstractProvider
      */
     protected function checkLocalIndicator( string $value, string $type ): ?array
     {
-        $indicator = ThreatIndicator::findActive( $value, $type );
+        $indicator = ThreatIndicator::findActive( $type, $value );
 
         if ( ! $indicator ) {
             return null;
@@ -225,9 +227,13 @@ class CustomFeedProvider extends AbstractProvider
         }
 
         return array_map( function ( $item ) use ( $feedConfig ) {
+            if ( ! is_array( $item ) ) {
+                $item = ['value' => is_scalar( $item ) ? (string) $item : ''];
+            }
+
             return [
-                'value'       => $item[ $feedConfig['value_field'] ?? 'indicator' ] ?? $item['value'] ?? $item,
-                'type'        => $item[ $feedConfig['type_field'] ?? 'type' ] ?? $this->detectType( $item[ $feedConfig['value_field'] ?? 'indicator' ] ?? $item['value'] ?? $item ),
+                'value'       => $item[ $feedConfig['value_field'] ?? 'indicator' ] ?? $item['value'] ?? '',
+                'type'        => $item[ $feedConfig['type_field'] ?? 'type' ] ?? $this->detectType( $item[ $feedConfig['value_field'] ?? 'indicator' ] ?? $item['value'] ?? '' ),
                 'threat_type' => $item[ $feedConfig['threat_type_field'] ?? 'threat_type' ] ?? 'unknown',
                 'confidence'  => $item[ $feedConfig['confidence_field'] ?? 'confidence' ] ?? $this->config['default_confidence'],
             ];
@@ -431,6 +437,10 @@ class CustomFeedProvider extends AbstractProvider
         $ttlDays  = $feedConfig['ttl_days'] ?? $this->config['default_ttl_days'];
 
         foreach ( $indicators as $indicator ) {
+            if ( ! FeedEntryValidator::accepts( $indicator['type'], $indicator['value'] ) ) {
+                continue;
+            }
+
             ThreatIndicator::updateOrCreate(
                 [
                     'type'  => $indicator['type'],
