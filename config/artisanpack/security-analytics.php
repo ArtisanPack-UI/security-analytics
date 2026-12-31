@@ -174,8 +174,17 @@ return [
     |
     */
     'alerting' => [
-        // Enable alerting system
-        'enabled' => env('SECURITY_ALERTING_ENABLED', true),
+        // Enable alerting. Off by default: alert rules send nothing, and
+        // `security:detect --notify` sends no mail, until this is turned on.
+        // SECURITY_ALERTING_ENABLED is read as a fallback.
+        'enabled' => env('SECURITY_ALERTS_ENABLED', env('SECURITY_ALERTING_ENABLED', false)),
+
+        // Recipients of `security:detect --notify` (comma separated)
+        'recipients' => env('SECURITY_ALERT_RECIPIENTS', ''),
+
+        // `security:detect --notify` mails the same pattern at most once
+        // in this many minutes. 0 mails it on every run.
+        'throttleMinutes' => 15,
 
         // Default cooldown between alerts (in minutes)
         'default_cooldown' => env('SECURITY_ALERT_COOLDOWN', 15),
@@ -228,8 +237,23 @@ return [
     |
     | Configure dashboard and reporting settings.
     |
+    | The dashboard requires the 'viewSecurityDashboard' gate by default.
+    | Define this gate in your app's AuthServiceProvider or change the
+    | middleware below.
+    |
+    | Example:
+    |   Gate::define('viewSecurityDashboard', fn ($user) => $user->hasRole('admin'));
     */
     'dashboard' => [
+        // Register the dashboard routes
+        'enabled' => env('SECURITY_DASHBOARD_ENABLED', true),
+
+        // URL prefix of the dashboard pages
+        'routePrefix' => 'security',
+
+        // Middleware of the pages and the JSON endpoints
+        'middleware' => ['web', 'auth', 'can:viewSecurityDashboard'],
+
         // Enable real-time dashboard updates
         'realtime' => env('SECURITY_DASHBOARD_REALTIME', true),
 
@@ -464,30 +488,5 @@ return [
             'permissionDenialsPerUser' => 5,
         ],
         'windowMinutes' => 15,
-    ],
-
-    'alerting' => [
-        'enabled' => env('SECURITY_ALERTS_ENABLED', false),
-        'channels' => ['mail'],
-        'recipients' => env('SECURITY_ALERT_RECIPIENTS', ''),
-        'throttleMinutes' => 15,
-    ],
-
-    /*
-    |--------------------------------------------------------------------------
-    | Security Dashboard
-    |--------------------------------------------------------------------------
-    |
-    | The dashboard requires the 'viewSecurityDashboard' gate by default.
-    | Define this gate in your app's AuthServiceProvider or change the
-    | middleware below.
-    |
-    | Example:
-    |   Gate::define('viewSecurityDashboard', fn ($user) => $user->hasRole('admin'));
-    */
-    'dashboard' => [
-        'enabled' => env('SECURITY_DASHBOARD_ENABLED', true),
-        'routePrefix' => 'security',
-        'middleware' => ['web', 'auth', 'can:viewSecurityDashboard'],
     ],
 ];
