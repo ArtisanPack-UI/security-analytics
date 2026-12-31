@@ -67,6 +67,7 @@ class EnableEnhancedLoggingAction extends AbstractAction
                 $incident->addAffectedIp( $ip );
             }
             $this->logToIncident( $incident, [
+                'enforced'       => false,
                 'targets'        => $targets,
                 'duration_hours' => $duration,
                 'log_level'      => $logLevel,
@@ -74,7 +75,7 @@ class EnableEnhancedLoggingAction extends AbstractAction
             ] );
         }
 
-        return $this->success( 'Enhanced logging enabled for ' . implode( ', ', $targets ), [
+        return $this->marked( __( 'Enhanced logging requested for :targets.', ['targets' => implode( ', ', $targets )] ), 'EnableEnhancedLoggingAction::isEnabledForUser() / isEnabledForIp()', [
             'targets'        => $targets,
             'duration_hours' => $duration,
             'log_level'      => $logLevel,

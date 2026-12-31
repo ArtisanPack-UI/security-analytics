@@ -51,6 +51,10 @@ class RequireTwoFactorAction extends AbstractAction
         if ( $permanent ) {
             // Try to update database flag if available
             $this->setDatabaseFlag( $userId, true );
+
+            if ( ! self::isRequired( (int) $userId ) ) {
+                return $this->failure( __( 'A permanent requirement needs a requires_2fa column on the users table' ), ['user_id' => $userId] );
+            }
         } else {
             // Temporary requirement via cache
             $duration = $config['duration_hours'] ?? 72;
@@ -63,13 +67,14 @@ class RequireTwoFactorAction extends AbstractAction
 
         if ( $incident ) {
             $this->logToIncident( $incident, [
+                'enforced'  => false,
                 'user_id'   => $userId,
                 'permanent' => $permanent,
                 'reason'    => $reason,
             ] );
         }
 
-        return $this->success( "2FA requirement set for user {$userId}", [
+        return $this->marked( __( 'User :id marked as needing two-factor authentication.', ['id' => $userId] ), 'RequireTwoFactorAction::isRequired()', [
             'user_id'   => $userId,
             'permanent' => $permanent,
             'reason'    => $reason,

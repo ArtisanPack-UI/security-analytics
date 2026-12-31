@@ -40,6 +40,10 @@ class BlockIpAction extends AbstractAction
             return $this->failure( 'No IP address found to block' );
         }
 
+        if ( $this->isLoopback( $ip ) ) {
+            return $this->failure( __( 'The address :ip is this server itself and was not marked', ['ip' => $ip] ), ['ip' => $ip] );
+        }
+
         $duration = $config['duration_hours'] ?? 24;
         $reason   = $config['reason'] ?? $anomaly->description;
 
@@ -57,13 +61,14 @@ class BlockIpAction extends AbstractAction
         if ( $incident ) {
             $incident->addAffectedIp( $ip );
             $this->logToIncident( $incident, [
+                'enforced'       => false,
                 'ip'             => $ip,
                 'duration_hours' => $duration,
                 'reason'         => $reason,
             ] );
         }
 
-        return $this->success( "IP {$ip} blocked for {$duration} hours", [
+        return $this->marked( __( 'IP :ip marked as blocked for :hours hours.', ['ip' => $ip, 'hours' => $duration] ), 'BlockIpAction::isBlocked()', [
             'ip'             => $ip,
             'duration_hours' => $duration,
             'expires_at'     => now()->addHours( $duration )->toIso8601String(),

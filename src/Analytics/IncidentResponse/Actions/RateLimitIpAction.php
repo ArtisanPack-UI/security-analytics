@@ -41,6 +41,10 @@ class RateLimitIpAction extends AbstractAction
             return $this->failure( 'No IP address found' );
         }
 
+        if ( $this->isLoopback( $ip ) ) {
+            return $this->failure( __( 'The address :ip is this server itself and was not marked', ['ip' => $ip] ), ['ip' => $ip] );
+        }
+
         $maxAttempts  = $config['max_attempts'] ?? 10;
         $decayMinutes = $config['decay_minutes'] ?? 60;
         $duration     = $config['duration_hours'] ?? 24;
@@ -66,6 +70,7 @@ class RateLimitIpAction extends AbstractAction
         if ( $incident ) {
             $incident->addAffectedIp( $ip );
             $this->logToIncident( $incident, [
+                'enforced'       => false,
                 'ip'             => $ip,
                 'max_attempts'   => $maxAttempts,
                 'decay_minutes'  => $decayMinutes,
@@ -74,7 +79,7 @@ class RateLimitIpAction extends AbstractAction
             ] );
         }
 
-        return $this->success( "Rate limit applied to IP {$ip}: {$maxAttempts} requests per {$decayMinutes} minutes", [
+        return $this->marked( __( 'IP :ip marked for a limit of :attempts requests per :minutes minutes.', ['ip' => $ip, 'attempts' => $maxAttempts, 'minutes' => $decayMinutes] ), 'RateLimitIpAction::shouldAllowRequest()', [
             'ip'             => $ip,
             'max_attempts'   => $maxAttempts,
             'decay_minutes'  => $decayMinutes,

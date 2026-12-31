@@ -51,6 +51,13 @@ class RevokeSessionsAction extends AbstractAction
             ] );
         }
 
+        if ( 'database' !== config( 'session.driver' ) ) {
+            return $this->failure( __( 'Sessions can only be ended with the database session driver. The remember token of user :id was cleared.', ['id' => $userId] ), [
+                'user_id'          => $userId,
+                'sessions_revoked' => 0,
+            ] );
+        }
+
         return $this->success( "Revoked {$revokedCount} sessions for user {$userId}", [
             'user_id'          => $userId,
             'sessions_revoked' => $revokedCount,
