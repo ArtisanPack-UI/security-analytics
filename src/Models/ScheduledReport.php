@@ -115,16 +115,9 @@ class ScheduledReport extends Model
         $options = $this->options ?? [];
         $now     = Carbon::now();
 
-        if ( ! empty( $options['start_date'] ) && ! empty( $options['end_date'] ) ) {
-            return [
-                'start_date' => Carbon::parse( $options['start_date'] ),
-                'end_date'   => Carbon::parse( $options['end_date'] ),
-            ];
-        }
-
         $cron = trim( (string) $this->cron_expression );
 
-        return match ( true ) {
+        $period = match ( true ) {
             '@daily' === $cron, 1 === preg_match( '/^\d+ \d+ \* \* \*$/', $cron ) => [
                 'start_date' => $now->copy()->subDay()->startOfDay(),
                 'end_date'   => $now->copy()->subDay()->endOfDay(),
@@ -142,6 +135,25 @@ class ScheduledReport extends Model
                 'end_date'   => $now->copy()->subDay()->endOfDay(),
             ],
         };
+
+        $days  = (int) $period['start_date']->diffInDays( $period['end_date'], true );
+        $start = empty( $options['start_date'] ) ? null : Carbon::parse( $options['start_date'] );
+        $end   = empty( $options['end_date'] ) ? null : Carbon::parse( $options['end_date'] );
+
+        $period['start_date'] = $start ?? $period['start_date'];
+        $period['end_date']   = $end ?? $period['end_date'];
+
+        // One date on its own can fall outside the period of the schedule.
+        // Move the other one along, so the period keeps its length.
+        if ( $period['start_date']->gt( $period['end_date'] ) ) {
+            if ( null === $start ) {
+                $period['start_date'] = $period['end_date']->copy()->subDays( $days )->startOfDay();
+            } elseif ( null === $end ) {
+                $period['end_date'] = $period['start_date']->copy()->addDays( $days )->endOfDay();
+            }
+        }
+
+        return $period;
     }
 
     /**
@@ -271,7 +283,7 @@ class ScheduledReport extends Model
         $shortcuts = [
             '@daily'   => now()->addDay()->startOfDay(),
             '@weekly'  => now()->addWeek()->startOfWeek(),
-            '@monthly' => now()->addMonth()->startOfMonth(),
+            '@monthly' => now()->startOfMonth()->addMonth(),
             '@hourly'  => now()->addHour()->startOfHour(),
         ];
 

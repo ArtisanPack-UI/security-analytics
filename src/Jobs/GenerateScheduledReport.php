@@ -16,6 +16,7 @@ declare( strict_types=1 );
 namespace ArtisanPackUI\SecurityAnalytics\Jobs;
 
 use ArtisanPackUI\SecurityAnalytics\Analytics\Reports\ReportGenerator;
+use ArtisanPackUI\SecurityAnalytics\Exceptions\ReportDeliveryException;
 use ArtisanPackUI\SecurityAnalytics\Models\ScheduledReport;
 use Carbon\Carbon;
 use Exception;
@@ -24,6 +25,7 @@ use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Mail;
 use Log;
 use RuntimeException;
@@ -88,7 +90,8 @@ use SerializesModels;
                 throw new RuntimeException( "The report could not be written to {$result['path']}" );
             }
 
-            // Send to recipients
+            // Send to recipients. Throws when one of them was not reached, so
+            // the queue tries again before the schedule moves on.
             $this->sendToRecipients(
                 $scheduledReport,
                 $content,
@@ -127,6 +130,11 @@ use SerializesModels;
             'scheduled_report_id' => $this->scheduledReportId,
             'exception'           => $exception->getMessage(),
         ] );
+
+        // An address that never works must not hold up the next report.
+        if ( $exception instanceof ReportDeliveryException ) {
+            ScheduledReport::find( $this->scheduledReportId )?->markAsRun();
+        }
     }
 
     /**
@@ -212,7 +220,11 @@ use SerializesModels;
             default => 'text/plain',
         };
 
-        foreach ( $recipients as $recipient ) {
+        $deliveredKey = "scheduled_report_delivered:{$scheduledReport->id}:" . sha1( $filename );
+        $delivered    = Cache::get( $deliveredKey, [] );
+        $missed       = 0;
+
+        foreach ( array_diff( $recipients, $delivered ) as $recipient ) {
             try {
                 Mail::raw(
                     "Please find attached the scheduled security report.\n\nReport: {$scheduledReport->name}\nPeriod: {$period['from']->format( 'Y-m-d' )} to {$period['to']->format( 'Y-m-d' )}",
@@ -225,14 +237,25 @@ use SerializesModels;
                     },
                 );
 
+                $delivered[] = $recipient;
                 Log::debug( 'Report sent to recipient', ['recipient' => $recipient] );
             } catch ( Exception $e ) {
                 Log::error( 'Failed to send report to recipient', [
                     'recipient' => $recipient,
                     'exception' => $e->getMessage(),
                 ] );
+                $missed++;
             }
         }
+
+        if ( $missed > 0 ) {
+            // The next attempt leaves out who already has the report.
+            Cache::put( $deliveredKey, $delivered, now()->addDay() );
+
+            throw new ReportDeliveryException( "The report could not be sent to {$missed} recipient(s)" );
+        }
+
+        Cache::forget( $deliveredKey );
     }
 
     /**

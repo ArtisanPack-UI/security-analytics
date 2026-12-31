@@ -62,7 +62,7 @@ The package does not run them by itself. Add this to your scheduler:
 Schedule::call( fn () => app( ReportGenerator::class )->runDueReports() )->everyFifteenMinutes();
 ```
 
-A daily, weekly or monthly schedule covers the previous day, week or month. Other schedules cover the last seven full days. `start_date` and `end_date` in `options` override that. The report is mailed as an attachment.
+A daily, weekly or monthly schedule covers the previous day, week or month. Other schedules cover the last seven full days. `start_date` and `end_date` in `options` override that, together or one at a time. The report is mailed as an attachment.
 
 ## Your own report
 

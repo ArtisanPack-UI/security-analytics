@@ -3,9 +3,12 @@
 declare( strict_types=1 );
 
 use ArtisanPackUI\SecurityAnalytics\Analytics\Reports\ReportGenerator;
+use ArtisanPackUI\SecurityAnalytics\Exceptions\ReportDeliveryException;
 use ArtisanPackUI\SecurityAnalytics\Jobs\GenerateScheduledReport;
 use ArtisanPackUI\SecurityAnalytics\Models\ScheduledReport;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Mail\Events\MessageSending;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Mail;
 
@@ -124,4 +127,60 @@ it( 'writes the asked file, honestly named, and leaves no copy', function (): vo
     expect( File::exists( $this->dir . '/out/report.html' ) )->toBeTrue()
         ->and( File::exists( $this->dir . '/out/report.pdf' ) )->toBeFalse()
         ->and( File::files( $this->dir ) )->toHaveCount( 0 );
+} );
+
+it( 'uses one date set in the options', function ( array $options, string $from, string $to ): void {
+    $period = scheduledReport( ['options' => $options] )->getReportPeriod();
+
+    expect( $period['start_date']->format( 'Y-m-d' ) )->toBe( $from )
+        ->and( $period['end_date']->format( 'Y-m-d' ) )->toBe( $to );
+} )->with( [
+    'start'                   => [['start_date' => '2026-03-01'], '2026-03-01', '2026-03-29'],
+    'end'                     => [['end_date' => '2026-03-25'], '2026-03-23', '2026-03-25'],
+    'end before the period'   => [['end_date' => '2026-03-05'], '2026-02-27', '2026-03-05'],
+    'start after the period'  => [['start_date' => '2026-03-30'], '2026-03-30', '2026-04-05'],
+] );
+
+it( 'does not skip a short month', function (): void {
+    $this->travelTo( '2026-01-31 09:00:00' );
+    $report = scheduledReport( ['cron_expression' => '@monthly'] );
+    $report->markAsRun();
+
+    expect( $report->fresh()->next_run_at->format( 'Y-m-d' ) )->toBe( '2026-02-01' );
+} );
+
+it( 'tries again only for the recipients it missed', function (): void {
+    $report = scheduledReport( ['recipients' => ['a@b.test', 'c@d.test']] );
+    $broken = true;
+    $sent   = [];
+    Event::listen( MessageSending::class, function ( MessageSending $event ) use ( &$broken, &$sent ): void {
+        $to = $event->message->getTo()[0]->getAddress();
+
+        if ( $broken && 'a@b.test' === $to ) {
+            throw new RuntimeException( 'refused' );
+        }
+
+        $sent[] = $to;
+    } );
+    $run = fn () => app()->call( [new GenerateScheduledReport( $report->id ), 'handle'] );
+
+    expect( $run )->toThrow( ReportDeliveryException::class )
+        ->and( $report->fresh()->last_run_at )->toBeNull()
+        ->and( $sent )->toBe( ['c@d.test'] );
+
+    $broken = false;
+    $run();
+
+    expect( $sent )->toBe( ['c@d.test', 'a@b.test'] )
+        ->and( $report->fresh()->last_run_at )->not->toBeNull();
+} );
+
+it( 'moves on when an address never works', function (): void {
+    $report = scheduledReport();
+
+    ( new GenerateScheduledReport( $report->id ) )->failed( new RuntimeException( 'disk full' ) );
+    expect( $report->fresh()->next_run_at->isPast() )->toBeTrue();
+
+    ( new GenerateScheduledReport( $report->id ) )->failed( new ReportDeliveryException( 'refused' ) );
+    expect( $report->fresh()->next_run_at->isFuture() )->toBeTrue();
 } );
