@@ -102,9 +102,9 @@ class EventFormatter
         $vendor      = 'ArtisanPackUI';
         $product     = 'Security';
         $version     = '1.0';
-        $signatureId = $event['event_type'] ?? 'unknown';
-        $name        = $event['description'] ?? 'Security Event';
-        $severity    = $event['severity'] ?? 5;
+        $signatureId = self::escapeHeaderValue( $event['event_type'] ?? 'unknown' );
+        $name        = self::escapeHeaderValue( $event['description'] ?? 'Security Event' );
+        $severity    = self::escapeHeaderValue( $event['severity'] ?? 5 );
 
         $cefHeader = "CEF:0|{$vendor}|{$product}|{$version}|{$signatureId}|{$name}|{$severity}|";
 
@@ -129,7 +129,7 @@ class EventFormatter
 
         // Add custom fields
         if ( isset( $event['score'] ) ) {
-            $extensions[] = 'cs1=' . $event['score'];
+            $extensions[] = 'cs1=' . self::escapeCefValue( $event['score'] );
             $extensions[] = 'cs1Label=Anomaly Score';
         }
 
@@ -147,7 +147,7 @@ class EventFormatter
         $vendor         = 'ArtisanPackUI';
         $product        = 'Security';
         $productVersion = '1.0';
-        $eventId        = $event['event_type'] ?? 'unknown';
+        $eventId        = self::escapeHeaderValue( $event['event_type'] ?? 'unknown' );
 
         $leefHeader = "LEEF:{$version}|{$vendor}|{$product}|{$productVersion}|{$eventId}|";
 
@@ -206,7 +206,8 @@ class EventFormatter
         $hostname  = gethostname() ?: 'localhost';
         $appName   = 'security';
         $procId    = getmypid() ?: '-';
-        $msgId     = $event['event_id'] ?? '-';
+        // RFC 5424: printable ASCII without spaces, 32 characters at most
+        $msgId     = substr( (string) preg_replace( '/[^\x21-\x7e]/', '_', (string) ( $event['event_id'] ?? '-' ) ), 0, 32 ) ?: '-';
 
         $message = json_encode( [
             'event_type'  => $event['event_type'] ?? 'security_event',
@@ -217,6 +218,39 @@ class EventFormatter
 
         // RFC 5424 format: <priority>VERSION TIMESTAMP HOSTNAME APP-NAME PROCID MSGID STRUCTURED-DATA MSG
         return "<{$priority}>1 {$timestamp} {$hostname} {$appName} {$procId} {$msgId} - {$message}";
+    }
+
+    /**
+     * Escape a value for the header of a CEF or LEEF message.
+     *
+     * A header ends at a pipe and a message at a line break, so an attacker who
+     * controls the text could otherwise add fields or a whole fake event.
+     *
+     * @since 1.2.1
+     *
+     * @param  mixed  $value  The raw value.
+     *
+     * @return string
+     */
+    public static function escapeHeaderValue( mixed $value ): string
+    {
+        $value = is_array( $value ) ? json_encode( $value ) : (string) $value;
+
+        return str_replace( ['\\', '|'], ['\\\\', '\\|'], self::withoutLineBreaks( $value ) );
+    }
+
+    /**
+     * Replace control characters and line breaks with a space.
+     *
+     * @since 1.2.1
+     *
+     * @param  string  $value  The raw value.
+     *
+     * @return string
+     */
+    public static function withoutLineBreaks( string $value ): string
+    {
+        return (string) preg_replace( '/[\x00-\x1f\x7f]+|\xc2\x85|\xe2\x80[\xa8\xa9]/', ' ', $value );
     }
 
     /**
@@ -246,11 +280,11 @@ class EventFormatter
         $value = (string) $value;
 
         // CEF escaping: backslash, equals, pipe, newline
-        return str_replace(
+        return self::withoutLineBreaks( str_replace(
             ['\\', '=', '|', "\n", "\r"],
             ['\\\\', '\\=', '\\|', '\\n', '\\r'],
             $value,
-        );
+        ) );
     }
 
     /**
@@ -265,10 +299,10 @@ class EventFormatter
         $value = (string) $value;
 
         // LEEF escaping: tab, newline
-        return str_replace(
+        return self::withoutLineBreaks( str_replace(
             ["\t", "\n", "\r"],
             ['\\t', '\\n', '\\r'],
             $value,
-        );
+        ) );
     }
 }
