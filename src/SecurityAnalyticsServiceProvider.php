@@ -224,7 +224,13 @@ class SecurityAnalyticsServiceProvider extends ServiceProvider
             $siemExport = app( SiemExportService::class );
             $waiting    = $siemExport->getBufferSize();
 
-            if ( $waiting > 0 && ! ( $siemExport->flush()['success'] ?? false ) ) {
+            if ( 0 === $waiting ) {
+                return;
+            }
+
+            $result = $siemExport->flush( true );
+
+            if ( ! ( $result['deferred'] ?? false ) && ! ( $result['success'] ?? false ) ) {
                 Log::warning( 'Buffered security events could not be sent to SIEM', ['events' => $waiting] );
             }
         } catch ( Throwable $e ) {

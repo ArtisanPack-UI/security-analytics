@@ -49,7 +49,9 @@ app( SiemExportService::class )->exportAnomaly( $anomaly );   // now
 
 ## Batching
 
-With batching on, events wait in memory. The buffer is sent when it is full, after the response, after each queue job, and at the end of the commands. If sending fails at that point, a warning is logged and the events of that request are lost, so prefer the queue job for events you cannot miss.
+With batching on, events wait in memory. The buffer is sent when it is full, after the response, after each queue job, and at the end of the commands. If sending fails, a warning is logged. A queue worker keeps the events and tries that exporter again after `batch.interval_seconds`, without sending them to the others twice. At most 1,000 events wait for each exporter, and the oldest are dropped first. A web request can't keep them, so its events are lost, and so are those of a worker that stops.
+
+> **Note:** The queue job doesn't change that: it isn't tried again when a delivery fails. Anomalies and incidents of the last hour are sent again by `security:analytics:process --export-siem`.
 
 Before 1.2.1 the `batch` section was ignored and events that did not fill a batch were lost.
 

@@ -100,7 +100,7 @@ use SerializesModels;
         }
 
         // The buffer only lives as long as this process, so send it now
-        $siemExport->flush();
+        $siemExport->flush( true );
     }
 
     /**

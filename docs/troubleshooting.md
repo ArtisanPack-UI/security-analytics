@@ -26,7 +26,9 @@ Check three things:
 
 1. Is `'siem.enabled' => true` set? Default is false.
 2. Is `security:analytics:process --export-siem` scheduled, or does your code export records? Nothing is sent otherwise.
-3. Run `php artisan security:siem:test --send-test`. It sends one event and says whether that worked. Failed deliveries are also in the log.
+3. Run `php artisan security:siem:test --send-test`. It sends one event and says for each exporter whether that worked.
+
+The log has a warning when buffered events could not be sent. It names the reason only when the exporter threw an error, not when the server answered with one.
 
 ## The dashboard charts are empty
 

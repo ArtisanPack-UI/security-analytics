@@ -18,6 +18,7 @@ namespace ArtisanPackUI\SecurityAnalytics\Console\Commands;
 use ArtisanPackUI\SecurityAnalytics\Analytics\Siem\SiemExportService;
 use Exception;
 use Illuminate\Console\Command;
+use Illuminate\Support\Arr;
 
 class TestSiemConnectionCommand extends Command
 {
@@ -196,7 +197,8 @@ class TestSiemConnectionCommand extends Command
 
         $testEvent = [
             'event_type' => 'security_test',
-            'category'   => 'system',
+            // One that is exported, or the test event would be skipped
+            'category'   => Arr::first( (array) config( 'artisanpack.security-analytics.siem.export_events' ) ) ?? 'system',
             'severity'   => 'info',
             'timestamp'  => now()->toIso8601String(),
             'message'    => 'Test security event from ArtisanPack Security CLI',
