@@ -60,11 +60,12 @@ class SecurityEventLogger implements SecurityEventLoggerInterface
             $event = SecurityEvent::create( $eventData );
         }
 
-        $this->logToChannel( $type, $name, $severity, $eventData );
-
+        // Announce first: writing to the log channel can throw.
         if ( null !== $event ) {
             $this->announce( $event );
         }
+
+        $this->logToChannel( $type, $name, $severity, $eventData );
 
         return $event;
     }
@@ -352,13 +353,13 @@ class SecurityEventLogger implements SecurityEventLoggerInterface
      */
     protected function resolveUserId( array $data ): int|string|null
     {
-        $userId = auth()->id();
+        $userId = auth()->id() ?? $data['user_id'] ?? null;
 
-        if ( null === $userId && is_numeric( $data['user_id'] ?? null ) ) {
-            return $data['user_id'];
+        if ( is_float( $userId ) && floor( $userId ) === $userId ) {
+            return (int) $userId;
         }
 
-        return $userId;
+        return is_int( $userId ) || ( is_string( $userId ) && is_numeric( $userId ) ) ? $userId : auth()->id();
     }
 
     /**

@@ -223,7 +223,11 @@ class LogAuthenticationEvents
         try {
             $this->logger->authentication( $name, $data, $severity );
         } catch ( Throwable $e ) {
-            report( $e );
+            try {
+                report( $e );
+            } catch ( Throwable ) {
+                // The log is what failed. Signing in still has to work.
+            }
         }
     }
 

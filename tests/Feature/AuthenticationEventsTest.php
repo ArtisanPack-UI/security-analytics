@@ -2,6 +2,8 @@
 
 declare( strict_types=1 );
 
+use ArtisanPackUI\SecurityAnalytics\Contracts\SecurityEventLoggerInterface;
+use ArtisanPackUI\SecurityAnalytics\Events\SecurityEventOccurred;
 use ArtisanPackUI\SecurityAnalytics\Listeners\LogAuthenticationEvents;
 use ArtisanPackUI\SecurityAnalytics\Models\SecurityEvent;
 use Illuminate\Auth\Events\Failed;
@@ -17,6 +19,9 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Schema;
+use Monolog\Handler\AbstractProcessingHandler;
+use Monolog\Logger;
+use Monolog\LogRecord;
 
 uses( RefreshDatabase::class );
 
@@ -88,3 +93,26 @@ it( 'links a failed sign-in to the account that was tried', function (): void {
 
     expect( SecurityEvent::first()->user_id )->toBe( 7 );
 } );
+
+it( 'never fails the request when the log cannot be written either', function (): void {
+    config( ['logging.default' => 'broken', 'logging.channels.broken' => ['driver' => 'custom', 'via' => fn () => new Logger( 'broken', [new class() extends AbstractProcessingHandler {
+        protected function write( LogRecord $record ): void
+        {
+            throw new RuntimeException( 'disk full' );
+        }
+    }] )]] );
+    Event::listen( SecurityEventOccurred::class, function () use ( &$announced ): void {
+        $announced = true;
+    } );
+
+    event( new Failed( 'web', null, ['email' => 'a@b.test'] ) );
+
+    expect( SecurityEvent::count() )->toBe( 1 )
+        ->and( $announced )->toBeTrue();
+} );
+
+it( 'accepts any kind of number as the user of an event', function ( mixed $given, ?int $stored ): void {
+    $event = app( SecurityEventLoggerInterface::class )->authentication( 'login_failed', ['user_id' => $given] );
+
+    expect( $event->fresh()->user_id )->toBe( $stored );
+} )->with( [[7, 7], ['7', 7], [7.0, 7], [7.5, null], ['abc', null], [['7'], null]] );
