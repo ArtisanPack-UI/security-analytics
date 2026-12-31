@@ -40,6 +40,11 @@ class TerminateSessionAction extends AbstractAction
         $ip           = $config['ip'] ?? $this->getIpFromAnomaly( $anomaly );
         $terminateAll = $config['terminate_all'] ?? false;
 
+        // Rows can be left from an earlier driver, so check before deleting.
+        if ( 'database' !== config( 'session.driver' ) ) {
+            return $this->failure( __( 'Sessions can only be ended with the database session driver' ), ['sessions_terminated' => 0] );
+        }
+
         $terminated = 0;
 
         if ( $sessionId ) {
@@ -58,10 +63,6 @@ class TerminateSessionAction extends AbstractAction
             return $this->failure( __( 'The anomaly names no user. Set an ip in the action to end the sessions of everyone at that address.' ), ['ip' => $ip] );
         } else {
             return $this->failure( 'No session identifier provided' );
-        }
-
-        if ( 0 === $terminated && 'database' !== config( 'session.driver' ) ) {
-            return $this->failure( __( 'Sessions can only be ended with the database session driver' ), ['sessions_terminated' => 0] );
         }
 
         // Add to incident if available

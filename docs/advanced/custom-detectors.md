@@ -49,6 +49,7 @@ class WeekendAdminAccessDetector extends AbstractDetector
 
 ```php
 use ArtisanPackUI\SecurityAnalytics\Analytics\AnomalyDetection\AnomalyDetectionService;
+use App\SecurityAnalytics\Detectors\WeekendAdminAccessDetector;
 
 $this->app->afterResolving( AnomalyDetectionService::class, function ( AnomalyDetectionService $detection ): void {
     $detection->registerDetector( new WeekendAdminAccessDetector() );

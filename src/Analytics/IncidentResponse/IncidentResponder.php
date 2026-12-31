@@ -264,7 +264,10 @@ class IncidentResponder
      */
     public function getPendingApprovals(): array
     {
-        foreach ( $this->approvalIndex() as $approvalId ) {
+        // Another process may have decided an approval this one still knows.
+        $known = array_unique( [...$this->approvalIndex(), ...array_keys( $this->pendingApprovals )] );
+
+        foreach ( $known as $approvalId ) {
             $pending = cache()->get( "incident_response_approval:{$approvalId}" );
 
             if ( is_array( $pending ) ) {
@@ -516,10 +519,15 @@ class IncidentResponder
         }
 
         try {
-            cache()->lock( self::APPROVAL_INDEX . ':lock', 5 )->block( 3, $update );
+            // The wait is longer than the lock lasts, so a process that died
+            // while holding it cannot cause a timeout.
+            cache()->lock( self::APPROVAL_INDEX . ':lock', 5 )->block( 10, $update );
         } catch ( LockTimeoutException ) {
-            // A rare lost entry in the list is better than a lost approval.
-            $update();
+            // A decided approval is left out of the list anyway. A new one
+            // has to be on it.
+            if ( null !== $add ) {
+                $update();
+            }
         }
     }
 

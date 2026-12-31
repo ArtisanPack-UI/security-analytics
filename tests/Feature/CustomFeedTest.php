@@ -3,6 +3,7 @@
 declare( strict_types=1 );
 
 use ArtisanPackUI\SecurityAnalytics\Analytics\ThreatIntelligence\Providers\CustomFeedProvider;
+use ArtisanPackUI\SecurityAnalytics\Analytics\ThreatIntelligence\Support\FeedEntryValidator;
 use ArtisanPackUI\SecurityAnalytics\Models\ThreatIndicator;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
@@ -67,3 +68,20 @@ it( 'skips entries without a known type', function (): void {
 
     expect( ThreatIndicator::pluck( 'value' )->all() )->toBe( ['8.8.8.8'] );
 } );
+
+it( 'accepts only public, well formed values', function ( string $type, string $value, bool $accepted ): void {
+    expect( FeedEntryValidator::accepts( $type, $value ) )->toBe( $accepted );
+} )->with( [
+    ['ip', '2606:4700:4700::1111', true],
+    ['ip', 'ff02::1', false],
+    ['ip', '224.0.0.1', false],
+    ['ip', '239.255.255.250', false],
+    ['ip', '223.5.5.5', true],
+    ['url', 'http://[ff02::1]/', false],
+    ['url', 'https://example.com/bad path', false],
+    ['url', "https://example.com/\nnext", false],
+    ['email', 'user@example.com', true],
+    ['email', 'user@host.local', false],
+    ['email', 'user@[127.0.0.1]', false],
+    ['email', 'user@[8.8.8.8]', true],
+] );

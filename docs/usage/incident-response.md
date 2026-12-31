@@ -47,9 +47,9 @@ public function handle( Request $request, Closure $next ): Response
 }
 ```
 
-> **Warning:** Set up trusted proxies first. Behind an unconfigured proxy every visitor has the proxy's address, and one mark would block everyone. The server's own address is never marked, but a private address such as `10.0.0.5` can be. `BlockIpAction::unblock( $ip )` removes a mark.
+> **Warning:** Set up trusted proxies first. Behind an unconfigured proxy every visitor has the proxy's address, and one mark would block everyone. Loopback addresses such as `127.0.0.1` and `::1` are never marked. Any other address can be, also a private one such as `10.0.0.5` and the server's own public address. `BlockIpAction::unblock( $ip )` removes a mark.
 
-`terminate_session` takes `session_id` for one session, `terminate_all` for all sessions of the user, or `ip` for everyone at an address.
+`terminate_session` takes `session_id` for one session, `terminate_all` for all sessions of the user, or `ip` for an address. When the anomaly names a user, `ip` ends only that user's sessions there. Without a user it ends the sessions of everyone at that address. It needs the `database` session driver.
 
 ## Playbooks
 

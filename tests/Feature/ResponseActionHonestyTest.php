@@ -64,3 +64,18 @@ it( 'reports a permanent two-factor requirement it cannot store', function (): v
 
     expect( $result['success'] )->toBeFalse();
 } );
+
+it( 'does not take a temporary two-factor requirement for a permanent one', function (): void {
+    $anomaly = Anomaly::factory()->create( ['user_id' => 7] );
+    ( new RequireTwoFactorAction() )->execute( $anomaly );
+
+    expect( ( new RequireTwoFactorAction() )->execute( $anomaly, null, ['permanent' => true] )['success'] )->toBeFalse();
+} );
+
+it( 'says whether the remember token was cleared', function (): void {
+    config( ['session.driver' => 'file'] );
+
+    $result = ( new RevokeSessionsAction() )->execute( Anomaly::factory()->create( ['user_id' => 999] ) );
+
+    expect( $result['data']['remember_token_cleared'] )->toBeFalse();
+} );

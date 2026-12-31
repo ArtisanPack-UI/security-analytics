@@ -41,6 +41,7 @@ class PauseSubscriptionAction extends AbstractAction
 
 ```php
 use ArtisanPackUI\SecurityAnalytics\Analytics\IncidentResponse\IncidentResponder;
+use App\SecurityAnalytics\Actions\PauseSubscriptionAction;
 
 $this->app->afterResolving( IncidentResponder::class, function ( IncidentResponder $responder ): void {
     $responder->registerAction( new PauseSubscriptionAction() );

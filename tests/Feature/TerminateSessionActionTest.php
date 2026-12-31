@@ -50,3 +50,12 @@ it( 'says so when the session driver has no table to delete from', function (): 
 
     expect( $result['success'] )->toBeFalse();
 } );
+
+it( 'leaves old rows alone when sessions live somewhere else', function (): void {
+    config( ['session.driver' => 'redis'] );
+
+    $result = ( new TerminateSessionAction() )->execute( Anomaly::factory()->create( ['user_id' => 1, 'ip_address' => '198.51.100.7'] ) );
+
+    expect( $result['success'] )->toBeFalse()
+        ->and( DB::table( 'sessions' )->count() )->toBe( 3 );
+} );

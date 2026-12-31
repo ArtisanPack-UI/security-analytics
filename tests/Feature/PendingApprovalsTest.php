@@ -53,3 +53,13 @@ it( 'drops approvals that expired', function (): void {
 
     expect( $responder->getPendingApprovals() )->toBe( [] );
 } );
+
+it( 'forgets approvals that another process decided', function (): void {
+    $id     = queueApproval( 1 );
+    $reader = nextRequestResponder();
+    $reader->getPendingApprovals();
+
+    nextRequestResponder()->reject( $id );
+
+    expect( $reader->getPendingApprovals() )->toBe( [] );
+} );

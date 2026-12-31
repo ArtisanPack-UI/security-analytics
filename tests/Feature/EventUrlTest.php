@@ -26,12 +26,14 @@ it( 'keeps secrets out of the stored address', function ( string $uri, string $v
 
     expect( SecurityEvent::first()->url )->toBe( $stored );
 } )->with( [
-    'query string'            => ['/posts', '/posts?email=a@b.test&api_key=abc', '/posts'],
-    'named reset token'       => ['/account/{token}', '/account/abc123?email=a@b.test', '/account/[redacted]'],
-    'reset token, other name' => ['/reset-password/{t}', '/reset-password/SECRETTOKEN', '/reset-password/[redacted]'],
-    'verification hash'       => ['/email/verify/{id}/{hash}', '/email/verify/7/da39a3ee5e?expires=1&signature=x', '/email/verify/7/[redacted]'],
-    'long hex value'          => ['/go/{x}', '/go/da39a3ee5e6b4b0d3255bfef95601890afd80709', '/go/[redacted]'],
-    'url-safe base64 value'   => ['/go/{x}', '/go/eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.a-B_c1', '/go/[redacted]'],
+    'query string'               => ['/posts', '/posts?email=a@b.test&api_key=abc', '/posts'],
+    'named reset token'          => ['/account/{token}', '/account/abc123?email=a@b.test', '/account/[redacted]'],
+    'token with a suffix'        => ['/account/{token}.json', '/account/abc123.json', '/account/[redacted]'],
+    'short code in a longer one' => ['/{code}/orders-{number}', '/42/orders-1424', '/[redacted]/orders-1424'],
+    'reset token, other name'    => ['/reset-password/{t}', '/reset-password/SECRETTOKEN', '/reset-password/[redacted]'],
+    'verification hash'          => ['/email/verify/{id}/{hash}', '/email/verify/7/da39a3ee5e?expires=1&signature=x', '/email/verify/7/[redacted]'],
+    'long hex value'             => ['/go/{x}', '/go/da39a3ee5e6b4b0d3255bfef95601890afd80709', '/go/[redacted]'],
+    'url-safe base64 value'      => ['/go/{x}', '/go/eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.a-B_c1', '/go/[redacted]'],
 ] );
 
 it( 'keeps ordinary addresses readable', function ( string $path ): void {

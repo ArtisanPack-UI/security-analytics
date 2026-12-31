@@ -21,6 +21,7 @@ use Illuminate\Console\Command;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Notification;
+use Throwable;
 
 class DetectSuspiciousActivity extends Command
 {
@@ -134,7 +135,8 @@ class DetectSuspiciousActivity extends Command
         $throttle = (int) ( $alertingConfig['throttleMinutes'] ?? 15 );
 
         if ( $throttle > 0 ) {
-            $suspicious = $suspicious->reject( fn ( array $item ): bool => Cache::has( $this->throttleKey( $item ) ) )->values();
+            // add() claims a pattern, so two runs at once mail it only once.
+            $suspicious = $suspicious->filter( fn ( array $item ): bool => Cache::add( $this->throttleKey( $item ), true, now()->addMinutes( $throttle ) ) )->values();
         }
 
         if ( $suspicious->isEmpty() ) {
@@ -145,11 +147,14 @@ class DetectSuspiciousActivity extends Command
 
         $this->info( 'Sending notifications...' );
 
-        Notification::route( 'mail', $recipientsArray )
-            ->notify( new SuspiciousActivityNotification( $suspicious ) );
+        try {
+            Notification::route( 'mail', $recipientsArray )
+                ->notify( new SuspiciousActivityNotification( $suspicious ) );
+        } catch ( Throwable $e ) {
+            // Nothing was mailed, so the next run has to try again.
+            $suspicious->each( fn ( array $item ) => Cache::forget( $this->throttleKey( $item ) ) );
 
-        if ( $throttle > 0 ) {
-            $suspicious->each( fn ( array $item ) => Cache::put( $this->throttleKey( $item ), true, now()->addMinutes( $throttle ) ) );
+            throw $e;
         }
 
         $this->info( 'Notifications sent to: ' . implode( ', ', $recipientsArray ) );

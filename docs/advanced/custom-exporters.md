@@ -55,6 +55,7 @@ class SumoLogicExporter implements SiemExporterInterface
 
 ```php
 use ArtisanPackUI\SecurityAnalytics\Analytics\Siem\SiemExportService;
+use App\SecurityAnalytics\Exporters\SumoLogicExporter;
 
 $this->app->afterResolving( SiemExportService::class, function ( SiemExportService $siem ): void {
     $siem->registerExporter( new SumoLogicExporter( [ 'url' => config( 'services.sumologic.url' ) ] ) );

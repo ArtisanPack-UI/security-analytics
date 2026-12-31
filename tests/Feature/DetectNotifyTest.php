@@ -67,3 +67,11 @@ it( 'mails nothing while alerting is off', function (): void {
 
     Notification::assertNothingSentTo( new AnonymousNotifiable() );
 } );
+
+it( 'tries again when the mail could not be sent', function (): void {
+    config( ['mail.default' => 'missing'] );
+    expect( fn () => $this->artisan( 'security:detect', ['--notify' => true] )->run() )->toThrow( InvalidArgumentException::class );
+
+    config( ['mail.default' => 'array'] );
+    $this->artisan( 'security:detect', ['--notify' => true] )->expectsOutputToContain( 'Notifications sent to' );
+} );

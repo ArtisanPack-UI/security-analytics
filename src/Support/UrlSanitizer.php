@@ -185,6 +185,14 @@ class UrlSanitizer
             return true;
         }
 
+        // A route such as /account/{token}.json. Short values are left out,
+        // because they turn up in ordinary segments too.
+        foreach ( $secrets as $secret ) {
+            if ( strlen( $secret ) >= 4 && 1 === preg_match( '/(?<![A-Za-z0-9])' . preg_quote( $secret, '/' ) . '(?![A-Za-z0-9])/', $value ) ) {
+                return true;
+            }
+        }
+
         if ( 1 === preg_match( self::SECRET_FOLLOWS, $previous ) ) {
             return true;
         }

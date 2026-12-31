@@ -28,10 +28,11 @@ beforeEach( function (): void {
 function criticalAnomaly(): Anomaly
 {
     return Anomaly::factory()->create( [
-        'detector' => 'brute_force',
-        'category' => Anomaly::CATEGORY_AUTHENTICATION,
-        'severity' => Anomaly::SEVERITY_CRITICAL,
-        'metadata' => ['ip' => '198.51.100.7'],
+        'detector'   => 'brute_force',
+        'category'   => Anomaly::CATEGORY_AUTHENTICATION,
+        'severity'   => Anomaly::SEVERITY_CRITICAL,
+        'ip_address' => '198.51.100.7',
+        'metadata'   => ['ip' => '198.51.100.7'],
     ] );
 }
 

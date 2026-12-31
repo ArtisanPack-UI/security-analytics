@@ -47,7 +47,7 @@ class FeedEntryValidator
             ThreatIndicator::TYPE_IP     => self::isPublicIp( $value ),
             ThreatIndicator::TYPE_DOMAIN => self::isPublicDomain( $value ),
             ThreatIndicator::TYPE_URL    => self::isPublicUrl( $value ),
-            ThreatIndicator::TYPE_EMAIL  => false !== filter_var( $value, FILTER_VALIDATE_EMAIL ),
+            ThreatIndicator::TYPE_EMAIL  => self::isPublicEmail( $value ),
             ThreatIndicator::TYPE_HASH   => 1 === preg_match( '/^(?:[a-f0-9]{32}|[a-f0-9]{40}|[a-f0-9]{64}|[a-f0-9]{128})$/i', $value ),
             default                      => false,
         };
@@ -64,7 +64,33 @@ class FeedEntryValidator
      */
     protected static function isPublicIp( string $value ): bool
     {
-        return false !== filter_var( $value, FILTER_VALIDATE_IP, FILTER_FLAG_GLOBAL_RANGE );
+        // The filter lets multicast through: 224.0.0.0/4 and ff00::/8.
+        return false !== filter_var( $value, FILTER_VALIDATE_IP, FILTER_FLAG_GLOBAL_RANGE )
+            && 1 !== preg_match( '/^(?:22[4-9]|23\d)\.|^ff[0-9a-f]{2}:/i', $value );
+    }
+
+    /**
+     * Check that a value is an email address on a public host.
+     *
+     * @since 1.2.1
+     *
+     * @param  string  $value  The email address.
+     *
+     * @return bool
+     */
+    protected static function isPublicEmail( string $value ): bool
+    {
+        if ( false === filter_var( $value, FILTER_VALIDATE_EMAIL ) ) {
+            return false;
+        }
+
+        $host = substr( (string) strrchr( $value, '@' ), 1 );
+
+        if ( str_starts_with( $host, '[' ) ) {
+            return self::isPublicIp( (string) preg_replace( '/^IPv6:/i', '', trim( $host, '[]' ) ) );
+        }
+
+        return self::isPublicDomain( $host );
     }
 
     /**
@@ -94,6 +120,11 @@ class FeedEntryValidator
      */
     protected static function isPublicUrl( string $value ): bool
     {
+        // parse_url() does not validate: it accepts spaces and line breaks.
+        if ( 1 === preg_match( '/[\s\x00-\x1f\x7f]/', $value ) ) {
+            return false;
+        }
+
         $host   = parse_url( $value, PHP_URL_HOST );
         $scheme = parse_url( $value, PHP_URL_SCHEME );
 

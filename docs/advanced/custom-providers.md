@@ -67,6 +67,7 @@ class PartnerListProvider implements ThreatIntelProviderInterface
 
 ```php
 use ArtisanPackUI\SecurityAnalytics\Analytics\ThreatIntelligence\ThreatIntelligenceService;
+use App\SecurityAnalytics\Providers\PartnerListProvider;
 
 $this->app->afterResolving( ThreatIntelligenceService::class, function ( ThreatIntelligenceService $threats ): void {
     $threats->registerProvider( new PartnerListProvider( config( 'security.partner_list', [] ) ) );

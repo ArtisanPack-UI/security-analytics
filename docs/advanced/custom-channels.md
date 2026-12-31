@@ -52,6 +52,7 @@ class DiscordChannel implements AlertChannelInterface
 
 ```php
 use ArtisanPackUI\SecurityAnalytics\Analytics\Alerting\AlertManager;
+use App\SecurityAnalytics\Channels\DiscordChannel;
 
 $this->app->afterResolving( AlertManager::class, function ( AlertManager $alerts ): void {
     $alerts->registerChannel( new DiscordChannel( [ 'webhook_url' => config( 'services.discord.security_webhook' ) ] ) );
