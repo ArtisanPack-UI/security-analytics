@@ -129,9 +129,10 @@ class GenerateSecurityReportCommand extends Command
             // Handle output
             $outputPath = $this->option( 'output' );
             $emails     = $this->option( 'email' );
+            $savedPath  = null;
 
             if ( $outputPath ) {
-                $this->saveReport( $content, $outputPath, $format );
+                $savedPath = $this->saveReport( $content, $outputPath, $format );
             }
 
             if ( ! empty( $emails ) ) {
@@ -140,7 +141,7 @@ class GenerateSecurityReportCommand extends Command
 
             if ( ! $outputPath && empty( $emails ) ) {
                 $this->info( "Report saved to: {$report['path']}" );
-            } else {
+            } elseif ( null === $savedPath || realpath( $savedPath ) !== realpath( $report['path'] ) ) {
                 // The report went where it was asked for, so leave no copy
                 @unlink( $report['path'] );
             }
@@ -160,8 +161,10 @@ class GenerateSecurityReportCommand extends Command
 
     /**
      * Save report to file.
+     *
+     * @return string The path the report was written to.
      */
-    protected function saveReport( string $content, string $path, string $format ): void
+    protected function saveReport( string $content, string $path, string $format ): string
     {
         // Ensure path has correct extension
         $extension = $this->getExtension( $format );
@@ -183,6 +186,8 @@ class GenerateSecurityReportCommand extends Command
         }
 
         $this->info( "Report saved to: {$path}" );
+
+        return $path;
     }
 
     /**

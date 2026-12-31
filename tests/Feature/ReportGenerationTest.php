@@ -129,6 +129,17 @@ it( 'writes the asked file, honestly named, and leaves no copy', function (): vo
         ->and( File::files( $this->dir ) )->toHaveCount( 0 );
 } );
 
+it( 'keeps the asked file when it is the one the generator wrote', function (): void {
+    $this->travelTo( '2026-03-15 08:00:00' );
+    $path = $this->dir . '/security_executive_summary_2026-03-15_08-00-00.html';
+
+    $this->artisan( 'security:report:generate', ['type' => 'executive_summary', '--format' => 'html', '--output' => $path] )
+        ->assertSuccessful();
+
+    expect( File::exists( $path ) )->toBeTrue()
+        ->and( File::files( $this->dir ) )->toHaveCount( 1 );
+} );
+
 it( 'uses one date set in the options', function ( array $options, string $from, string $to ): void {
     $period = scheduledReport( ['options' => $options] )->getReportPeriod();
 

@@ -55,6 +55,7 @@ Several documented features never worked and start working with this release. Ch
 - Scheduled reports cover the period of their schedule and plan the next run from the cron expression.
 - A SIEM exporter that fails is tried again on its own, after a pause, and no longer makes the others receive events twice.
 - A scheduled report that did not reach every recipient is tried again for the ones it missed.
+- `security:report:generate --output` no longer deletes the report when the path is the one the generator writes to.
 - Monthly schedules no longer skip a month when they are planned on day 29 to 31.
 - `SecurityAnalytics::version()` returns the package version.
 - The documentation describes the real API, commands and config.
