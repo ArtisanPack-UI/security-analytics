@@ -41,14 +41,15 @@ The `/security/analytics` API prefix is configurable via `dashboard.apiPrefix`.
 
 ## Authorization
 
-Both the UI and the API check the `view-security-dashboard` ability:
+The dashboard checks two abilities: `viewSecurityDashboard` in the route middleware and `view-security-dashboard` in the dashboard page. Define both:
 
 ```php
-// In your AuthServiceProvider or via RBAC
+// app/Providers/AppServiceProvider.php, in boot()
+Gate::define( 'viewSecurityDashboard', fn ( $user ) => $user->is_admin );
 Gate::define( 'view-security-dashboard', fn ( $user ) => $user->is_admin );
 ```
 
-The `SecurityDashboard` Livewire component aborts 403 in `mount()` if the user lacks the ability. The API endpoints check it in middleware (default: `web` + `auth`; add your own ability-check middleware for the API too if you skip the standard Gate).
+Both the pages and the JSON endpoints use the middleware in `dashboard.middleware`, which is `web`, `auth` and `can:viewSecurityDashboard`.
 
 ## Customizing the views
 

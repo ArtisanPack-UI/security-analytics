@@ -14,7 +14,7 @@ If you still see this error, you're running a pre-1.0 build. Update to ^1.0.
 
 Either:
 1. The user isn't authenticated. Add `'auth'` to the `dashboard.middleware` config (it's there by default).
-2. The user doesn't have the `view-security-dashboard` ability. Grant via Gate or RBAC.
+2. The user lacks one of the two abilities, `viewSecurityDashboard` and `view-security-dashboard`. Grant both via Gate or RBAC.
 
 ## `Class [livewire] does not exist` in tests
 
@@ -25,8 +25,8 @@ The package's tests load Livewire's service provider in the base `TestCase`. If 
 Check three things:
 
 1. Is `'siem.enabled' => true` set? Default is false.
-2. Is the queue worker running? Async exports require an active worker.
-3. Run `php artisan security:test-siem` — it does a synchronous test export and reports the failure cause.
+2. Is `security:analytics:process --export-siem` scheduled, or does your code export records? Nothing is sent otherwise.
+3. Run `php artisan security:siem:test --send-test`. It sends one event and says whether that worked. Failed deliveries are also in the log.
 
 ## The dashboard charts are empty
 
@@ -34,27 +34,23 @@ The shipped Blade views render placeholder text rather than actual charts — by
 
 ## Anomaly detection isn't producing results
 
-1. Has `security:detect-suspicious` actually run? Manual: `php artisan security:detect-suspicious`. Scheduled: check `app/Console/Kernel.php`.
-2. Are detectors enabled in config? Default they're all on, but `incident_response.enabled` defaults to false — detection runs but no playbook fires.
-3. Is there enough event data? Statistical / behavioral detectors need baseline data — run `security:update-baselines` and wait at least a few days for them to settle.
+1. Has detection actually run? Try `php artisan security:analytics:process --anomalies`, and check that it is scheduled.
+2. Is the detector registered? Only the statistical, behavioral and rule-based detectors are by default.
+3. Is there enough event data? Statistical / behavioral detectors need baseline data — run `security:baselines:update` and wait at least a few days for them to settle.
 
 ## Alerts are being deduplicated
 
 `AlertRule::cooldown_minutes` suppresses duplicate fires within the window. Either lower the cooldown or set it to 0 if you want every event to alert.
 
-## `security:prune-analytics` is too slow
+## Clearing security events is too slow
 
-For multi-million-row `security_events` tables:
-
-1. Use the `--chunk` option to batch (`php artisan security:prune-analytics --chunk=10000`).
-2. Run during off-peak hours.
-3. Consider partitioning the table by month at the DB level — the prune command can DROP whole partitions instantly instead of DELETEing rows.
+Run `security:events:clear` more often so each run deletes less, or partition the table by month at the database level.
 
 ## Threat intel calls are slow on first hit
 
 External APIs (VirusTotal, AbuseIPDB) take ~1-2s per cold-path lookup. The package caches responses (default 1 hour TTL); subsequent calls are sub-millisecond.
 
-For latency-sensitive paths (e.g. inline middleware checks), pre-warm the cache via `security:sync-threat-feeds` for known indicators, or use `CustomFeedProvider` with a local file/DB feed.
+For latency-sensitive paths (e.g. inline middleware checks), import known indicators with `security:threat-feeds:sync`, because local indicators are checked first.
 
 ## Tests fail with `no such table: security_events`
 

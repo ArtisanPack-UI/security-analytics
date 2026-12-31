@@ -4,73 +4,66 @@ title: SIEM Export
 
 # SIEM Export
 
-`SiemExportService` forwards `security_events` to an external SIEM. Five pluggable exporters ship with the package.
+`SiemExportService` sends anomalies and incidents to your SIEM. Rows of `security_events` are not exported automatically.
 
-## Shipped exporters
+## Exporters
 
-| Exporter | Use case |
-|---|---|
-| `DatadogExporter` | Datadog Logs API |
-| `ElasticsearchExporter` | Direct write to an ES index |
-| `SplunkExporter` | Splunk HTTP Event Collector (HEC) |
-| `SyslogExporter` | Standard syslog protocol (RFC 5424) |
-| `WebhookExporter` | Generic HTTP POST — pair with anything that accepts JSON webhooks |
-
-Pick one via config:
+`splunk` (HTTP Event Collector), `elasticsearch` and `syslog` (RFC 5424) are registered from the config. Every enabled one receives every event:
 
 ```php
 'siem' => [
-    'enabled'  => true,
-    'exporter' => 'datadog',   // or elasticsearch, splunk, syslog, webhook
+    'enabled'   => env( 'SECURITY_SIEM_ENABLED', false ),
+    'providers' => [
+        'splunk' => [
+            'enabled'   => true,
+            'hec_url'   => env( 'SPLUNK_HEC_URL' ),
+            'hec_token' => env( 'SPLUNK_HEC_TOKEN' ),
+        ],
+    ],
+    'batch'     => [
+        'enabled' => true,
+        'size'    => 100,
+    ],
 ],
 ```
 
-Each exporter has its own config block (API keys, endpoint URLs, etc.) — see [Configuration](../installation/configuration.md#siem).
+`DatadogExporter` and `WebhookExporter` ship too. Register them with `registerExporter()`, as shown in [Custom exporters](../advanced/custom-exporters.md).
 
-## Synchronous vs async export
+## Sending
 
-By default, events export asynchronously via the `ExportToSiem` job. The `SecurityEventOccurred` listener dispatches the job; your queue worker handles the actual HTTP call.
-
-To export synchronously (e.g. small-scale apps without a queue worker):
+Schedule the command. It sends the anomalies and incidents of the last hour, and each version of a record once:
 
 ```php
-'siem' => [
-    'async' => false,
-],
+Schedule::command( 'security:analytics:process --export-siem' )->everyFiveMinutes();
 ```
 
-Synchronous mode blocks the request that triggered the event. Async is strongly preferred.
+Or send one record from code:
 
-## Event formatting
+```php
+use ArtisanPackUI\SecurityAnalytics\Analytics\Siem\SiemExportService;
+use ArtisanPackUI\SecurityAnalytics\Jobs\ExportToSiem;
 
-`EventFormatter` normalizes `SecurityEvent` rows to the format each SIEM expects:
+dispatch( ExportToSiem::forAnomaly( $anomaly ) );             // on a queue
+app( SiemExportService::class )->exportAnomaly( $anomaly );   // now
+```
 
-- Datadog → Datadog Logs JSON
-- Elasticsearch → ECS-compliant JSON
-- Splunk → HEC event JSON
-- Syslog → RFC 5424 structured data
-- Webhook → free-form JSON (configurable shape)
+## Batching
 
-To customize formatting, subclass `EventFormatter` and rebind.
+With batching on, events wait in memory. The buffer is sent when it is full, after the response, after each queue job, and at the end of the commands. If sending fails at that point, a warning is logged and the events of that request are lost, so prefer the queue job for events you cannot miss.
 
-## Testing connectivity
+Before 1.2.1 the `batch` section was ignored and events that did not fill a batch were lost.
+
+## Formats
+
+`EventFormatter` offers `toCef()`, `toLeef()`, `toSyslog()` and more. Pipes, backslashes and line breaks in event text are escaped, so text from a visitor cannot forge fields or events.
+
+## Testing the connection
 
 ```bash
-php artisan security:test-siem
+php artisan security:siem:test
+php artisan security:siem:test --provider=splunk --send-test
 ```
 
-Sends a synthetic test event through the configured exporter and reports success / failure. Run this immediately after configuring credentials to verify the connection.
-
-## Backfilling
-
-To export historical events that pre-date enabling SIEM:
-
-```bash
-php artisan security:export-events --from=2026-01-01 --to=2026-05-17
-```
-
-The command batches through the date range, dispatching `ExportToSiem` jobs. Watch the queue depth — high-volume backfills should run with `--rate-limit` to avoid overwhelming the SIEM.
-
-## Building a custom exporter
+## Your own exporter
 
 See [Custom exporters](../advanced/custom-exporters.md).

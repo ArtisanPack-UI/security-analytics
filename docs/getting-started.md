@@ -18,66 +18,45 @@ Creates 10 tables for events, anomalies, profiles, threat indicators, incidents,
 ## 2. Log your first event
 
 ```php
-security_analytics()->logger()->log(
-    type: 'authentication',
-    name: 'login.failed',
-    severity: 'warning',
-    context: ['email' => $request->input('email')],
-);
+use ArtisanPackUI\SecurityAnalytics\Contracts\SecurityEventLoggerInterface;
+
+app( SecurityEventLoggerInterface::class )->authentication( 'magic_link_requested', [ 'user_id' => $user->id ] );
 ```
 
-Or use the Facade:
-
-```php
-use ArtisanPackUI\SecurityAnalytics\Facades\SecurityAnalytics;
-
-SecurityAnalytics::logger()->log( type: 'access', name: 'admin.viewed', ... );
-```
-
-Laravel's built-in authentication events (`Login`, `Failed`, `Logout`, etc.) are captured automatically by the bundled `LogAuthenticationEvents` listener — no extra wiring needed.
+Laravel's own authentication events (`Login`, `Failed`, `Logout` and so on) are stored automatically since 1.2.1.
 
 ## 3. Visit the dashboard
 
-If you have `livewire/livewire` installed, the dashboard routes register automatically. Sign in as a user with the `view-security-dashboard` ability and visit:
+With `livewire/livewire` installed, the dashboard pages are at `/security/dashboard`, `/security/events`, `/security/stats` and `/security/suspicious-activity`. The prefix is `dashboard.routePrefix` in the config.
 
-```
-/security/dashboard
-/security/events
-/security/stats
-/security/suspicious-activity
-```
-
-(The `/security` prefix is configurable via `artisanpack.security-analytics.dashboard.routePrefix`.)
-
-## 4. Wire an alert
-
-Listen for the `SecurityEventOccurred` event and route to your alerting channel of choice:
+The dashboard checks two abilities: `viewSecurityDashboard` in the route middleware and `view-security-dashboard` in the dashboard page. Define both:
 
 ```php
-use ArtisanPackUI\SecurityAnalytics\Events\SecurityEventOccurred;
-use ArtisanPackUI\SecurityAnalytics\Facades\SecurityAnalytics;
-
-Event::listen( SecurityEventOccurred::class, function ( SecurityEventOccurred $event ): void {
-    if ( $event->securityEvent->severity === 'critical' ) {
-        SecurityAnalytics::alerts()->send(
-            channel: 'slack',
-            message: "Critical security event: {$event->securityEvent->name}",
-        );
-    }
-} );
+// app/Providers/AppServiceProvider.php, in boot()
+Gate::define( 'viewSecurityDashboard', fn ( $user ) => $user->is_admin );
+Gate::define( 'view-security-dashboard', fn ( $user ) => $user->is_admin );
 ```
 
-## 5. Run the analytics processor on a schedule
+## 4. Turn alerting on
 
-Anomaly detection and behavior baselines aren't free — they batch-process events. Schedule the maintenance commands:
+Set `SECURITY_ALERTS_ENABLED=true` and create a rule. It is checked for every new anomaly:
 
 ```php
-// app/Console/Kernel.php
-$schedule->command('security:analytics-process')->everyFiveMinutes();
-$schedule->command('security:detect-suspicious')->everyTenMinutes();
-$schedule->command('security:update-baselines')->daily();
-$schedule->command('security:prune-analytics')->daily();
+use ArtisanPackUI\SecurityAnalytics\Models\AlertRule;
+
+AlertRule::create( [
+    'name'       => 'Critical anomalies',
+    'conditions' => [ 'severity' => 'critical' ],
+    'severity'   => 'critical',
+    'channels'   => [ 'email' ],
+    'recipients' => [ 'email' => [ 'security@example.com' ] ],
+    'is_active'  => true,
+] );
 ```
+
+## 5. Schedule the maintenance commands
+
+Nothing is scheduled automatically. See [Artisan commands](usage/artisan-commands.md#scheduling) for the lines to add to `routes/console.php`.
 
 ## Next steps
 

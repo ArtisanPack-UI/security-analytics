@@ -14,7 +14,7 @@ This package is part of the **ArtisanPack UI Security 2.0** split.
 - **Anomaly detection** — 8 pluggable detectors orchestrated by a single service, with per-user baselines
 - **Threat intelligence** — 5 pluggable providers aggregated into a single threat lookup
 - **SIEM export** — 5 pluggable exporters covering the common platforms (Datadog, Elasticsearch, Splunk, Syslog, Webhook)
-- **Incident response** — 10 pluggable actions driven by playbook definitions
+- **Incident response** — 11 pluggable actions driven by playbook definitions
 - **Alerting** — 8 channel implementations + rule + history models
 - **Reports** — 6 report types, on-demand or scheduled
 - **Dashboard** — controller + 4 Livewire components with shipped Blade views

@@ -4,83 +4,75 @@ title: Anomaly Detection
 
 # Anomaly Detection
 
-`AnomalyDetectionService` orchestrates 8 pluggable detectors against the `security_events` stream. Each detector implements `DetectorInterface` — replace or extend any of them via the service provider.
+`AnomalyDetectionService` passes data to its detectors and stores what they find as `Anomaly` rows.
 
-## The shipped detectors
+## Detectors
 
-| Detector | What it catches |
-|---|---|
-| `BruteForceDetector` | High volume of failed attempts against a single account within a window |
-| `CredentialStuffingDetector` | High volume of failed attempts across many accounts from a single IP / ASN |
-| `GeoVelocityDetector` | Logins from geographically distant locations in implausibly short time (impossible travel) |
-| `PrivilegeEscalationDetector` | Unusual elevation patterns — granting roles, accessing admin endpoints from non-admin users |
-| `AccessPatternDetector` | Sudden shift in URL access patterns vs the user's baseline |
-| `BehavioralDetector` | Off-hours activity, unusual session length, device fingerprint changes |
-| `StatisticalDetector` | Per-user metric values exceeding N standard deviations from the user's baseline |
-| `RuleBasedDetector` | Custom rule definitions stored in config or DB — fully declarative |
+`StatisticalDetector`, `BehavioralDetector` and `RuleBasedDetector` are registered by default and configured under `anomaly_detection.detectors` as `statistical`, `behavioral` and `rule_based`.
 
-Each detector is independently configurable via `config('artisanpack.security-analytics.anomaly_detection.detectors.{slug}')`.
+`BruteForceDetector`, `CredentialStuffingDetector`, `GeoVelocityDetector`, `PrivilegeEscalationDetector` and `AccessPatternDetector` ship with the package, but you register them yourself:
+
+```php
+use ArtisanPackUI\SecurityAnalytics\Analytics\AnomalyDetection\AnomalyDetectionService;
+use ArtisanPackUI\SecurityAnalytics\Analytics\AnomalyDetection\Detectors\BruteForceDetector;
+
+$this->app->afterResolving( AnomalyDetectionService::class, function ( AnomalyDetectionService $detection ): void {
+    $detection->registerDetector( new BruteForceDetector() );
+} );
+```
 
 ## Running detection
 
-The detection service runs automatically on a schedule:
-
-```bash
-php artisan security:detect-suspicious
-```
-
-Schedule this command every 5–10 minutes. It batches recent events through every enabled detector and writes `Anomaly` rows for matches.
-
-To run synchronously inline (e.g. from a controller, against a specific event):
+Nothing is scheduled automatically.
 
 ```php
-security_analytics()->detection()->analyze( $securityEvent );
+Schedule::command( 'security:analytics:process --anomalies' )->everyFiveMinutes();
 ```
 
-Returns a `Collection<Anomaly>` of matches. Each `Anomaly` row carries the detector's name, severity, confidence, and detection metadata.
+From code:
+
+```php
+$detection = app( AnomalyDetectionService::class );
+
+$detection->detect( $data );
+$detection->detectWith( 'rule_based', $data );
+$detection->analyzeUser( $user->id );
+$detection->analyzeAuthEvent( 'login_failed', [ 'ip' => $request->ip() ] );
+```
+
+Each returns a collection of `Anomaly` models. The `AnalyzeAnomalies` job does the same on a queue, and runs the built-in incident response as well.
+
+`security:detect` is something else: it counts failed sign-ins and permission denials in `security_events` and prints them. It creates no anomalies.
 
 ## Baselines
 
-Three detectors (`StatisticalDetector`, `BehavioralDetector`, `AccessPatternDetector`) rely on per-user baselines stored in `UserBehaviorProfile`. Update them on a schedule:
+The behavioral detector compares users with their own baseline:
 
-```bash
-php artisan security:update-baselines
-php artisan security:update-baselines --days=30   # baseline window size
+```php
+Schedule::command( 'security:baselines:update --days=30' )->daily();
 ```
-
-Daily is appropriate for most apps. Baselines settle in ~7–14 days for typical users.
 
 ## Reacting to detections
 
-The `AnomalyDetected` event fires for every new `Anomaly` row. Subscribe to alert, escalate, or trigger an incident response playbook:
+`AnomalyDetected` fires for every new anomaly. Since 1.2.1 the package itself runs your [alert rules](alerting.md) and [playbooks](incident-response.md) on it. Remove your own listener if it did the same.
 
 ```php
 use ArtisanPackUI\SecurityAnalytics\Events\AnomalyDetected;
 
 Event::listen( AnomalyDetected::class, function ( AnomalyDetected $event ): void {
-    if ( $event->anomaly->severity === 'high' ) {
-        security_analytics()->alerts()->sendForAnomaly( $event->anomaly );
-    }
+    // $event->anomaly
 } );
 ```
 
-For automatic playbook-driven response see [Incident response](incident-response.md).
-
-## Tuning sensitivity
-
-Each detector has its own knobs. For example, BruteForce:
+## Resolving
 
 ```php
-'brute_force' => [
-    'enabled'        => true,
-    'threshold'      => 5,        // failures to trigger
-    'window_minutes' => 15,       // observation window
-    'lockout_count'  => 3,        // how many lockouts before escalation
-],
+$detection->resolveAnomaly( $anomalyId, $user->id, 'Known travel' );
+$detection->autoResolveOld( 72 );
 ```
 
-Start with the defaults and tune based on false-positive rate. Track `Anomaly` rows by detector + severity to see which detectors are noisy in your environment.
+`autoResolveOld()` closes anomalies older than the given hours, except high and critical ones, which stay open until somebody resolves them. The package never calls it by itself.
 
-## Building a custom detector
+## Your own detector
 
 See [Custom detectors](../advanced/custom-detectors.md).
