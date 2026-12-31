@@ -17,6 +17,7 @@ namespace ArtisanPackUI\SecurityAnalytics\Services;
 
 use ArtisanPackUI\SecurityAnalytics\Contracts\SecurityEventLoggerInterface;
 use ArtisanPackUI\SecurityAnalytics\Models\SecurityEvent;
+use ArtisanPackUI\SecurityAnalytics\Support\UrlSanitizer;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Log;
 
@@ -45,7 +46,7 @@ class SecurityEventLogger implements SecurityEventLoggerInterface
             'user_id'     => auth()->id(),
             'ip_address'  => $ipAddress,
             'user_agent'  => $request?->userAgent(),
-            'url'         => $request?->getRequestUri(),
+            'url'         => UrlSanitizer::fromRequest( $request ),
             'method'      => $request?->method(),
             'details'     => $data,
             'fingerprint' => SecurityEvent::generateFingerprint( $type, $name, $ipAddress ),
