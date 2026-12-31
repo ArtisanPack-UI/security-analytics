@@ -78,16 +78,18 @@ class ReportGenerator
         $format = $options['format'] ?? $this->config['default_format'];
 
         $content  = $this->formatReport( $report, $data, $format );
-        $filename = $this->generateFilename( $type, $format );
+        $actual   = $this->actualFormat( $format, $content );
+        $filename = $this->generateFilename( $type, $actual );
         $path     = $this->saveReport( $filename, $content );
 
         return [
-            'type'         => $type,
-            'format'       => $format,
-            'path'         => $path,
-            'filename'     => $filename,
-            'generated_at' => now()->toIso8601String(),
-            'data'         => $data,
+            'type'             => $type,
+            'format'           => $actual,
+            'requested_format' => $format,
+            'path'             => $path,
+            'filename'         => $filename,
+            'generated_at'     => now()->toIso8601String(),
+            'data'             => $data,
         ];
     }
 
@@ -98,7 +100,7 @@ class ReportGenerator
      */
     public function generateScheduledReport( ScheduledReport $scheduledReport ): array
     {
-        $options           = $scheduledReport->options ?? [];
+        $options           = array_merge( $scheduledReport->options ?? [], $scheduledReport->getReportPeriod() );
         $options['format'] = $scheduledReport->format;
 
         $result = $this->generate( $scheduledReport->report_type, $options );
@@ -208,6 +210,24 @@ class ReportGenerator
             'pdf'   => $report->toPdf( $data ),
             default => json_encode( $data, JSON_PRETTY_PRINT ),
         };
+    }
+
+    /**
+     * Get the format the content really has.
+     *
+     * The shipped reports have no PDF renderer and return HTML instead. A
+     * report class that overrides toPdf() with a real PDF keeps its format.
+     *
+     * @since 1.2.1
+     *
+     * @param  string  $format   The requested format.
+     * @param  string  $content  The rendered report.
+     *
+     * @return string
+     */
+    protected function actualFormat( string $format, string $content ): string
+    {
+        return 'pdf' === $format && ! str_starts_with( $content, '%PDF-' ) ? 'html' : $format;
     }
 
     /**

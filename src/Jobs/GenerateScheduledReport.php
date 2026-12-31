@@ -25,8 +25,8 @@ use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
 use Illuminate\Support\Facades\Mail;
-use Illuminate\Support\Facades\Storage;
 use Log;
+use RuntimeException;
 use Throwable;
 
 class GenerateScheduledReport implements ShouldQueue
@@ -73,32 +73,29 @@ use SerializesModels;
             return;
         }
 
-        $options = $scheduledReport->options ?? [];
         $period  = $this->calculateReportPeriod( $scheduledReport );
-
-        $options['from']   = $period['from'];
-        $options['to']     = $period['to'];
-        $options['format'] = $scheduledReport->format;
+        $options = array_merge( $scheduledReport->options ?? [], [
+            'start_date' => $period['from'],
+            'end_date'   => $period['to'],
+            'format'     => $scheduledReport->format,
+        ] );
 
         try {
-            // Generate the report
-            $report = $reportGenerator->generate( $scheduledReport->report_type, $options );
+            $result  = $reportGenerator->generate( $scheduledReport->report_type, $options );
+            $content = is_readable( $result['path'] ) ? file_get_contents( $result['path'] ) : false;
 
-            if ( ! $report ) {
-                throw new Exception( 'Failed to generate report' );
+            if ( false === $content ) {
+                throw new RuntimeException( "The report could not be written to {$result['path']}" );
             }
 
-            $content = $report->render( $scheduledReport->format );
-
-            // Save to storage
-            $filename    = $this->generateFilename( $scheduledReport, $period );
-            $storagePath = config( 'security-analytics.reporting.storage_path', 'security-reports' );
-            $fullPath    = "{$storagePath}/{$filename}";
-
-            Storage::put( $fullPath, $content );
-
             // Send to recipients
-            $this->sendToRecipients( $scheduledReport, $content, $filename, $period );
+            $this->sendToRecipients(
+                $scheduledReport,
+                $content,
+                $this->generateFilename( $scheduledReport, $period, $result['format'] ),
+                $period,
+                $result['format'],
+            );
 
             // Update last run time and calculate next run
             $scheduledReport->update( [
@@ -109,7 +106,7 @@ use SerializesModels;
             Log::info( 'Scheduled report generated successfully', [
                 'scheduled_report_id' => $scheduledReport->id,
                 'report_type'         => $scheduledReport->report_type,
-                'path'                => $fullPath,
+                'path'                => $result['path'],
             ] );
         } catch ( Exception $e ) {
             Log::error( 'Failed to generate scheduled report', [
@@ -153,40 +150,9 @@ use SerializesModels;
      */
     protected function calculateReportPeriod( ScheduledReport $scheduledReport ): array
     {
-        $now = now();
+        $period = $scheduledReport->getReportPeriod();
 
-        // Parse cron expression to determine period
-        $cronExpression = $scheduledReport->cron_expression;
-
-        // Daily report (0 0 * * *)
-        if ( preg_match( '/^0 0 \* \* \*$/', $cronExpression ) ) {
-            return [
-                'from' => $now->copy()->subDay()->startOfDay(),
-                'to'   => $now->copy()->subDay()->endOfDay(),
-            ];
-        }
-
-        // Weekly report (0 0 * * 0 or 0 0 * * 1)
-        if ( preg_match( '/^0 0 \* \* [01]$/', $cronExpression ) ) {
-            return [
-                'from' => $now->copy()->subWeek()->startOfWeek(),
-                'to'   => $now->copy()->subWeek()->endOfWeek(),
-            ];
-        }
-
-        // Monthly report (0 0 1 * *)
-        if ( preg_match( '/^0 0 1 \* \*$/', $cronExpression ) ) {
-            return [
-                'from' => $now->copy()->subMonth()->startOfMonth(),
-                'to'   => $now->copy()->subMonth()->endOfMonth(),
-            ];
-        }
-
-        // Default: last 7 days
-        return [
-            'from' => $now->copy()->subDays( 7 )->startOfDay(),
-            'to'   => $now->copy()->subDay()->endOfDay(),
-        ];
+        return ['from' => $period['start_date'], 'to' => $period['end_date']];
     }
 
     /**
@@ -194,9 +160,9 @@ use SerializesModels;
      *
      * @param  array{from: Carbon, to: Carbon}  $period
      */
-    protected function generateFilename( ScheduledReport $scheduledReport, array $period ): string
+    protected function generateFilename( ScheduledReport $scheduledReport, array $period, ?string $format = null ): string
     {
-        $extension = match ( $scheduledReport->format ) {
+        $extension = match ( $format ?? $scheduledReport->format ) {
             'pdf'   => 'pdf',
             'html'  => 'html',
             'csv'   => 'csv',
@@ -223,8 +189,9 @@ use SerializesModels;
         string $content,
         string $filename,
         array $period,
+        ?string $format = null,
     ): void {
-        $recipients = $scheduledReport->recipients ?? [];
+        $recipients = $scheduledReport->getEmailRecipients();
 
         if ( empty( $recipients ) ) {
             return;
@@ -237,7 +204,7 @@ use SerializesModels;
             $period['to']->format( 'M d, Y' ),
         );
 
-        $mimeType = match ( $scheduledReport->format ) {
+        $mimeType = match ( $format ?? $scheduledReport->format ) {
             'pdf'   => 'application/pdf',
             'html'  => 'text/html',
             'csv'   => 'text/csv',
@@ -273,8 +240,8 @@ use SerializesModels;
      */
     protected function calculateNextRun( ScheduledReport $scheduledReport ): Carbon
     {
-        $cron = new \Cron\CronExpression( $scheduledReport->cron_expression );
+        $scheduledReport->calculateNextRun();
 
-        return Carbon::instance( $cron->getNextRunDate());
+        return Carbon::instance( $scheduledReport->next_run_at );
     }
 }

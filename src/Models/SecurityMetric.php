@@ -55,6 +55,13 @@ class SecurityMetric extends Model
     public const CATEGORY_ACCESS = 'access';
 
     /**
+     * Results of compliance checks, which the app records itself.
+     *
+     * @since 1.2.1
+     */
+    public const CATEGORY_COMPLIANCE = 'compliance';
+
+    /**
      * The table associated with the model.
      */
     protected $table = 'security_metrics';

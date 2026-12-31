@@ -303,9 +303,10 @@ class SecurityAnalyticsServiceProvider extends ServiceProvider
 
         $this->app->singleton( DashboardDataProvider::class, fn () => new DashboardDataProvider() );
 
-        $this->app->singleton( ReportGenerator::class, fn () => new ReportGenerator(
+        $this->app->singleton( ReportGenerator::class, fn () => new ReportGenerator( array_merge(
+            array_filter( ['storage_path' => config( 'artisanpack.security-analytics.reporting.storage_path' )] ),
             config( 'artisanpack.security-analytics.reports', [] ),
-        ) );
+        ) ) );
 
         $this->app->singleton( SiemExportService::class, function (): SiemExportService {
             $service = new SiemExportService(
