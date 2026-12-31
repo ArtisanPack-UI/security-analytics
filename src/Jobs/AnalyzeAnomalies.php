@@ -17,6 +17,7 @@ namespace ArtisanPackUI\SecurityAnalytics\Jobs;
 
 use ArtisanPackUI\SecurityAnalytics\Analytics\AnomalyDetection\AnomalyDetectionService;
 use ArtisanPackUI\SecurityAnalytics\Analytics\IncidentResponse\IncidentResponder;
+use ArtisanPackUI\SecurityAnalytics\Listeners\RespondToAnomaly;
 use ArtisanPackUI\SecurityAnalytics\Models\Anomaly;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -68,14 +69,13 @@ use SerializesModels;
         IncidentResponder $incidentResponder,
     ): void {
         /** @var Collection<int, Anomaly> $anomalies */
-        $anomalies = collect();
-
-        // Run specific detector or all detectors
-        if ( $this->specificDetector ) {
-            $anomalies = $anomalyDetection->detectWith( $this->specificDetector, $this->data );
-        } else {
-            $anomalies = $anomalyDetection->detect( $this->data );
-        }
+        // This job decides itself whether to respond, so the listener for
+        // AnomalyDetected must not open a second incident.
+        $anomalies = RespondToAnomaly::withoutIncidentResponse(
+            fn () => $this->specificDetector
+                ? $anomalyDetection->detectWith( $this->specificDetector, $this->data )
+                : $anomalyDetection->detect( $this->data ),
+        );
 
         // Auto-respond to detected anomalies if enabled
         if ( $this->autoRespond && $anomalies->isNotEmpty() ) {

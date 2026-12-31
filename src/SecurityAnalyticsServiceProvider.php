@@ -60,7 +60,9 @@ use ArtisanPackUI\SecurityAnalytics\Console\Commands\SyncThreatFeedsCommand;
 use ArtisanPackUI\SecurityAnalytics\Console\Commands\TestSiemConnectionCommand;
 use ArtisanPackUI\SecurityAnalytics\Console\Commands\UpdateBehaviorBaselinesCommand;
 use ArtisanPackUI\SecurityAnalytics\Contracts\SecurityEventLoggerInterface;
+use ArtisanPackUI\SecurityAnalytics\Events\AnomalyDetected;
 use ArtisanPackUI\SecurityAnalytics\Listeners\LogAuthenticationEvents;
+use ArtisanPackUI\SecurityAnalytics\Listeners\RespondToAnomaly;
 use ArtisanPackUI\SecurityAnalytics\Livewire\AnomalySummaryPanel;
 use ArtisanPackUI\SecurityAnalytics\Livewire\IncidentResponsePanel;
 use ArtisanPackUI\SecurityAnalytics\Livewire\ThreatTriagePanel;
@@ -193,6 +195,7 @@ class SecurityAnalyticsServiceProvider extends ServiceProvider
     protected function registerEventListeners(): void
     {
         Event::subscribe( LogAuthenticationEvents::class );
+        Event::listen( AnomalyDetected::class, RespondToAnomaly::class );
     }
 
     /**

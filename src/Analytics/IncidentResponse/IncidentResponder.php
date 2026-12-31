@@ -90,7 +90,9 @@ class IncidentResponder
 
         // Create incident if warranted
         if ( $this->shouldCreateIncident( $anomaly ) ) {
-            $incident = $this->createIncident( $anomaly );
+            // An anomaly that is handled twice still belongs to one incident.
+            $incident = SecurityIncident::where( 'source_anomaly_id', $anomaly->id )->first()
+                ?? $this->createIncident( $anomaly );
         }
 
         // Determine which actions to take
