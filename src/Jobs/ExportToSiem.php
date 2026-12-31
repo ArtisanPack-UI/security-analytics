@@ -99,10 +99,8 @@ use SerializesModels;
             }
         }
 
-        // Flush buffer if requested
-        if ( $this->flushBuffer ) {
-            $siemExport->flush();
-        }
+        // The buffer only lives as long as this process, so send it now
+        $siemExport->flush();
     }
 
     /**

@@ -67,9 +67,13 @@ use ArtisanPackUI\SecurityAnalytics\Livewire\AnomalySummaryPanel;
 use ArtisanPackUI\SecurityAnalytics\Livewire\IncidentResponsePanel;
 use ArtisanPackUI\SecurityAnalytics\Livewire\ThreatTriagePanel;
 use ArtisanPackUI\SecurityAnalytics\Services\SecurityEventLogger;
+use Illuminate\Queue\Events\JobExceptionOccurred;
+use Illuminate\Queue\Events\JobProcessed;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\ServiceProvider;
 use Livewire\Livewire;
+use Throwable;
 
 /**
  * Service provider for the Security Analytics package.
@@ -196,6 +200,34 @@ class SecurityAnalyticsServiceProvider extends ServiceProvider
     {
         Event::subscribe( LogAuthenticationEvents::class );
         Event::listen( AnomalyDetected::class, RespondToAnomaly::class );
+
+        // SIEM events are buffered in memory. Send what is left when the
+        // response is out, and after every job, because a worker lives on.
+        $this->app->terminating( fn () => $this->flushSiemBuffer() );
+        Event::listen( [JobProcessed::class, JobExceptionOccurred::class], fn () => $this->flushSiemBuffer() );
+    }
+
+    /**
+     * Send the SIEM events that are still in the buffer.
+     *
+     * @since 1.2.1
+     */
+    protected function flushSiemBuffer(): void
+    {
+        if ( ! app()->resolved( SiemExportService::class ) ) {
+            return;
+        }
+
+        try {
+            $siemExport = app( SiemExportService::class );
+            $waiting    = $siemExport->getBufferSize();
+
+            if ( $waiting > 0 && ! ( $siemExport->flush()['success'] ?? false ) ) {
+                Log::warning( 'Buffered security events could not be sent to SIEM', ['events' => $waiting] );
+            }
+        } catch ( Throwable $e ) {
+            report( $e );
+        }
     }
 
     /**

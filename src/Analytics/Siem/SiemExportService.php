@@ -48,7 +48,7 @@ class SiemExportService
      */
     public function __construct( array $config = [] )
     {
-        $this->config = array_merge( $this->getDefaultConfig(), $config );
+        $this->config = array_merge( $this->getDefaultConfig(), $this->flattenBatchConfig( $config ), $config );
         $this->registerDefaultExporters();
     }
 
@@ -216,6 +216,7 @@ class SiemExportService
         $anomalies = Anomaly::where( 'detected_at', '>=', now()->subHours( $hours ) )->get();
 
         $events = $anomalies->map( fn ( $a ) => EventFormatter::fromAnomaly( $a ) )->toArray();
+        $events = $this->withoutDelivered( $events );
 
         return $this->exportEvents( $events );
     }
@@ -230,6 +231,7 @@ class SiemExportService
         $incidents = SecurityIncident::where( 'updated_at', '>=', now()->subHours( $hours ) )->get();
 
         $events = $incidents->map( fn ( $i ) => EventFormatter::fromIncident( $i ) )->toArray();
+        $events = $this->withoutDelivered( $events );
 
         return $this->exportEvents( $events );
     }
@@ -305,6 +307,78 @@ class SiemExportService
     }
 
     /**
+     * Read the nested `batch` section of the config file.
+     *
+     * The flat keys keep working and win when both are set.
+     *
+     * @since 1.2.1
+     *
+     * @param  array<string, mixed>  $config  The `siem` section of the config.
+     *
+     * @return array<string, mixed>
+     */
+    protected function flattenBatchConfig( array $config ): array
+    {
+        $batch = is_array( $config['batch'] ?? null ) ? $config['batch'] : [];
+
+        return array_filter( [
+            'batch_enabled'          => $batch['enabled'] ?? null,
+            'batch_size'             => $batch['size'] ?? null,
+            'batch_interval_seconds' => $batch['interval_seconds'] ?? null,
+        ], fn ( mixed $value ): bool => null !== $value );
+    }
+
+    /**
+     * Leave out anomalies and incidents that already reached every exporter.
+     *
+     * The process command looks back a full hour each time it runs, usually
+     * every few minutes. A record that changed since then is sent again.
+     *
+     * @since 1.2.1
+     *
+     * @param  array<int, array<string, mixed>>  $events  The formatted events.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    protected function withoutDelivered( array $events ): array
+    {
+        return array_values( array_filter(
+            $events,
+            fn ( array $event ): bool => ! Cache::has( $this->deliveredKey( $event ) ),
+        ) );
+    }
+
+    /**
+     * Remember which anomalies and incidents were delivered.
+     *
+     * @since 1.2.1
+     *
+     * @param  array<int, array<string, mixed>>  $events  The delivered events.
+     */
+    protected function rememberDelivered( array $events ): void
+    {
+        foreach ( $events as $event ) {
+            if ( in_array( $event['event_type'] ?? null, ['security_anomaly', 'security_incident'], true ) ) {
+                Cache::put( $this->deliveredKey( $event ), true, now()->addDay() );
+            }
+        }
+    }
+
+    /**
+     * Get the cache key that marks one version of a record as delivered.
+     *
+     * @since 1.2.1
+     *
+     * @param  array<string, mixed>  $event  The formatted event.
+     *
+     * @return string
+     */
+    protected function deliveredKey( array $event ): string
+    {
+        return 'siem_delivered:' . hash( 'sha256', serialize( $event ) );
+    }
+
+    /**
      * Register default exporters.
      */
     protected function registerDefaultExporters(): void
@@ -369,7 +443,7 @@ class SiemExportService
         $this->buffer[] = $event;
 
         // Check if buffer should be flushed
-        if ( count( $this->buffer ) >= $this->config['batch_size'] ) {
+        if ( count( $this->buffer ) >= max( 1, (int) $this->config['batch_size'] ) ) {
             return $this->flush();
         }
 
@@ -415,6 +489,10 @@ class SiemExportService
         // Report the actual number of exporters that confirmed delivery
         // for this event rather than always saying 1 — callers and
         // downstream metrics need an accurate success signal.
+        if ( $successfulSinks > 0 && count( $results ) === $successfulSinks ) {
+            $this->rememberDelivered( [$event] );
+        }
+
         return [
             'success'  => $successfulSinks > 0,
             'exported' => $successfulSinks,
@@ -474,6 +552,10 @@ class SiemExportService
                 $allSuccessful = false;
             }
             $exportedTotal += (int) ( $result['exported'] ?? ( $resultSuccess ? $batchSize : 0 ) );
+        }
+
+        if ( $allSuccessful ) {
+            $this->rememberDelivered( $events );
         }
 
         return [

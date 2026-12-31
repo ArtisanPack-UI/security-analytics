@@ -214,13 +214,18 @@ class TestSiemConnectionCommand extends Command
 
         $result = $this->siemExport->exportEvent( $testEvent );
 
+        if ( $result['buffered'] ?? false ) {
+            $result = $this->siemExport->flush();
+        }
+
         if ( $result['skipped'] ?? false ) {
             $this->warn( "Test event was skipped: {$result['reason']}" );
-        } elseif ( $result['buffered'] ?? false ) {
-            $this->info( 'Test event was added to buffer.' );
-            $this->line( 'Use --flush flag or wait for automatic flush to send.' );
         } else {
-            $this->info( 'Test event sent successfully.' );
+            if ( $result['success'] ?? false ) {
+                $this->info( 'Test event sent successfully.' );
+            } else {
+                $this->error( __( 'Test event could not be sent.' ) );
+            }
 
             if ( isset( $result['results'] ) ) {
                 foreach ( $result['results'] as $provider => $providerResult ) {
